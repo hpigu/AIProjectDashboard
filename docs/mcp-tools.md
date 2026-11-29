@@ -8,7 +8,7 @@ read-only.
 ## Planning and queries
 
 The server exposes these tools, but each client decides which tools an agent may
-call. The default workers receive only `get_role` and the lifecycle tools in the
+call. The default workers receive the knowledge search, detail and submission tools, `get_role`, and the lifecycle tools in the
 next section; the leader handles planning and global queries.
 
 | Tool | Purpose |
@@ -18,6 +18,29 @@ next section; the leader handles planning and global queries.
 | `list_tasks(projectId?/projectName?, status?, category?, includeDescription?)` | Read tasks and progress. Provide either project ID or exact case-insensitive name. |
 | `list_roles(projectName?)` | List generic roles, with project overrides replacing roles of the same name. |
 | `get_role(name, projectName?)` | Return the project override when present, otherwise the generic role. |
+
+## Project knowledge
+
+Use the exact project name on each call. Knowledge is reference material subject
+to current repository rules. The creator label is supplied by the submitter.
+Store a sanitized finding and link to the source task for its history, changed
+files, commit and verification evidence. Never copy credentials, customer data or raw logs.
+A keyword search returns metadata, source references, and a `summary` with up to
+the first 160 Unicode code points of the body. Fetch the full body only when relevant. A known ID may be inspected through MCP in any state.
+
+| Tool | Behavior |
+|---|---|
+| `submit_knowledge_draft(projectName, kind, title, content, createdBy, tags?, sourceTaskId?, sourceCommit?)` | Create a DRAFT. Kinds are DECISION, CONVENTION, PITFALL and TROUBLESHOOTING. Source tasks must belong to the named project. |
+| `search_knowledge(projectName, query?, limit?, status?)` | Search by keyword. Defaults to ACTIVE and 10 results. Maximum 30. Specify DRAFT to find pending reviews or DEPRECATED for history. |
+| `get_knowledge(projectName, knowledgeId)` | Read full content, status, revision and provenance. |
+| `revise_knowledge_draft(projectName, knowledgeId, expectedRevision, kind, title, content, tags?, sourceTaskId?, sourceCommit?)` | Management only. Replace the draft fields, retaining the original creator and timestamp. |
+| `review_knowledge(projectName, knowledgeId, expectedRevision, status)` | Management only. Approve a DRAFT as ACTIVE, or retire a DRAFT or ACTIVE entry as DEPRECATED. Retirement keeps the record for traceability. |
+
+For example, Session A submits a PITFALL about a flaky test with its source task.
+The manager reads its detail, checks the evidence and calls `review_knowledge`
+with that ID, the revision just read and status ACTIVE. Session B searches the same
+project for the test name and fetches the matching detail. After retirement the
+entry disappears from the default search. Publish a corrected finding as a new draft.
 
 ## Worker lifecycle
 
@@ -141,6 +164,7 @@ localhost. See [authorization boundaries](authorization-boundaries.md).
 The five default workers receive only:
 
 - `get_role`
+- `search_knowledge`, `get_knowledge`, `submit_knowledge_draft`
 - `claim_next_task`
 - `block_task`
 - `report_implementation`
@@ -157,6 +181,8 @@ runtime tool list.
 |---|---|
 | `GET /api/projects` | Project summaries with name-prefix and status filters |
 | `GET /api/projects/{id}/board` | Project status and tasks grouped for the board view |
+| `GET /api/projects/{id}/knowledge?query=&limit=10` | Search ACTIVE knowledge summaries |
+| `GET /api/projects/{id}/knowledge/{knowledgeId}` | Full ACTIVE entry with sources |
 | `GET /api/projects/{id}/dependencies` | Dependency graph nodes and edges |
 | `GET /api/projects/{id}/tasks/{taskId}` | Task detail |
 | `GET /api/projects/{id}/tasks/{taskId}/history` | Status history, blocker data, and completion evidence |

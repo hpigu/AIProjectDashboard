@@ -5,6 +5,7 @@ import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import dev.aiboard.mcp.ProjectBoardTools;
+import dev.aiboard.mcp.KnowledgeTools;
 import dev.aiboard.mcp.ProjectArchiveTools;
 import dev.aiboard.mcp.RoleTools;
 import dev.aiboard.mcp.TaskBlockTools;
@@ -21,10 +22,11 @@ public class McpToolConfig {
                                                                   RoleTools roleTools,
                                                                   TaskBlockTools taskBlockTools,
                                                                   TaskCompleteTools taskCompleteTools,
-                                                                  TaskEditTools taskEditTools, dev.aiboard.mcp.AcceptanceTools acceptanceTools) {
+                                                                  TaskEditTools taskEditTools, dev.aiboard.mcp.AcceptanceTools acceptanceTools,
+                                                                  KnowledgeTools knowledgeTools) {
         return MethodToolCallbackProvider.builder()
                 .toolObjects(projectBoardTools, projectArchiveTools, roleTools, taskBlockTools, taskCompleteTools,
-                        taskEditTools, acceptanceTools)
+                        taskEditTools, acceptanceTools, knowledgeTools)
                 .build();
     }
 }

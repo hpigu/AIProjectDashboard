@@ -3,6 +3,8 @@
 > 讓多個 Claude Code 與 Codex agent 不重複領任務、不跳過前置，並用驗證證據回報完成。
 > 預設本機執行，也可選用單人雲端部署。
 
+不同 Session 可透過 [MCP 專案知識庫](docs/mcp-tools.md#project-knowledge) 查找技術決策與排查紀錄。Dashboard 可搜尋已核准的條目並查閱來源。
+
 [英文首頁](README.md) ·
 [最新版本](https://github.com/hpigu/AIProjectDashboard/releases/latest) ·
 [安裝指南](docs/installation.md) ·

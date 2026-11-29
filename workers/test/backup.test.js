@@ -49,6 +49,7 @@ test('official Wrangler local SQL export restores a separate D1 without touching
       "INSERT INTO project(name,normalized_name,description,created_at,updated_at) VALUES('backup fixture','backup fixture','isolated','2026-11-08T00:00:00Z','2026-11-08T00:00:00Z');" +
       "INSERT INTO task(project_id,title,status,category,sort_order,assignee,claimed_at,created_at,updated_at) VALUES(1,'restore fixture','IN_PROGRESS','BACKEND',0,'backup-fixture','2026-11-08T00:00:00Z','2026-11-08T00:00:00Z','2026-11-08T00:00:00Z');" +
       "INSERT INTO task_block_event(task_id,reason_type,detail,blocked_by,blocked_at) VALUES(1,'TECHNICAL','backup fixture','backup-fixture','2026-11-08T00:00:00Z');" +
+      "INSERT INTO project_knowledge(project_id,kind,title,content,search_terms,source_task_id,created_by,created_at,status) VALUES(1,'PITFALL','Restored note','content','[\"restored note\",\"content\",\"\"]',1,'tester',CURRENT_TIMESTAMP,'ACTIVE');" +
       "UPDATE task SET status='BLOCKED',current_block_event_id=1 WHERE id=1;"], source);
     // Schema first is necessary for the circular task/block-event FK. A combined
     // dump interleaves CREATE/INSERT and can refer to a not-yet-created table.
@@ -58,9 +59,10 @@ test('official Wrangler local SQL export restores a separate D1 without touching
     await local(['d1', 'execute', 'DB', '--file', schemaBackup], restored);
     await local(['d1', 'execute', 'DB', '--file', dataBackup], restored);
     const query = "SELECT (SELECT count(*) FROM project) AS projects, (SELECT count(*) FROM task) AS tasks," +
+      " (SELECT count(*) FROM project_knowledge WHERE status='ACTIVE' AND source_task_id=1 AND title='Restored note' AND json_extract(search_terms,'$[0]')='restored note') AS notes," +
       " (SELECT count(*) FROM role) AS roles, (SELECT count(*) FROM task t JOIN task_block_event b ON b.id=t.current_block_event_id WHERE t.title='restore fixture' AND t.status='BLOCKED') AS retained;";
     for (const path of [source, restored]) {
       const output = JSON.parse(await local(['d1', 'execute', 'DB', '--command', query, '--json'], path));
-      assert.deepEqual(output[0].results, [{ projects: 1, tasks: 1, roles: 5, retained: 1 }]);
+      assert.deepEqual(output[0].results, [{ projects: 1, tasks: 1, notes: 1, roles: 5, retained: 1 }]);
     }
   });

@@ -63,6 +63,19 @@ export function createHandler({ serviceFactory = env => new BoardService(env.DB,
         else if (['/api/health', '/api/health/live', '/api/health/ready'].includes(path)) {
           await service.latestEventId();
           response = Response.json({ status: 'UP' });
+        } else if (/^\/api\/projects\/[1-9]\d*\/knowledge(?:\/[1-9]\d*)?$/.test(path)) {
+          const [, , , project, , knowledge] = path.split('/');
+          const projectId = Number(project);
+          if (!Number.isSafeInteger(projectId) || (knowledge && !Number.isSafeInteger(Number(knowledge)))) {
+            response = problem(400, 'invalid_id');
+          } else if (knowledge) {
+            response = Response.json(await service.knowledgeDetail(projectId, Number(knowledge)));
+          } else {
+            const rawLimit = url.searchParams.get('limit')?.trim();
+            if (rawLimit && !/^[+-]?\d+$/.test(rawLimit)) response = problem(400, 'operation_rejected');
+            else response = Response.json(await service.searchKnowledge(projectId, url.searchParams.get('query'),
+              rawLimit ? Number(rawLimit) : undefined));
+          }
         } else {
           const match = /^\/api\/projects\/([1-9]\d*)\/(board|dependencies|tasks\/([1-9]\d*)(\/(?:history|acceptance))?)$/.exec(path);
           if (match) {

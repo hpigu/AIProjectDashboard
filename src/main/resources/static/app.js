@@ -406,8 +406,102 @@ const LevelOne = {
   },
 };
 
+const ProjectKnowledge = {
+  props: ['projectId'],
+  emits: ['open-task'],
+  data() {
+    return { query: '', appliedQuery: '', entries: [], loading: true, error: null,
+      selectedId: null, detail: null, detailError: null };
+  },
+  created() { this.search(); },
+  beforeUnmount() { this._searchRequest?.abort(); this._detailRequest?.abort(); },
+  methods: {
+    async search() {
+      this._searchRequest?.abort();
+      this._detailRequest?.abort();
+      this.selectedId = null;
+      this.entries = [];
+      this.loading = true;
+      this.error = null;
+      this.appliedQuery = this.query.trim();
+      const controller = new AbortController();
+      this._searchRequest = controller;
+      const params = new URLSearchParams({ query: this.appliedQuery, limit: '30' });
+      try {
+        const entries = await fetchJson(`/api/projects/${this.projectId}/knowledge?${params}`, { signal: controller.signal });
+        if (!controller.signal.aborted) this.entries = entries;
+      } catch (e) {
+        if (!controller.signal.aborted) this.error = e.message;
+      } finally {
+        if (!controller.signal.aborted) this.loading = false;
+      }
+    },
+    async showDetail(id) {
+      this._detailRequest?.abort();
+      this.selectedId = id;
+      this.detail = null;
+      this.detailError = null;
+      if (id === null) return;
+      const controller = new AbortController();
+      this._detailRequest = controller;
+      try {
+        const detail = await fetchJson(`/api/projects/${this.projectId}/knowledge/${id}`, { signal: controller.signal });
+        if (!controller.signal.aborted) this.detail = detail;
+      } catch (e) {
+        if (!controller.signal.aborted) this.detailError = e.message;
+      }
+    },
+    kindLabel(kind) { return t(`knowledge.kind.${kind}`); },
+  },
+  template: `
+    <section class="knowledge-view" :aria-label="t('knowledge.title')">
+      <form class="filter-panel" role="search" @submit.prevent="search">
+        <label class="filter-field filter-search"><span>{{ t('knowledge.query') }}</span>
+          <span class="search-input"><span class="search-icon" aria-hidden="true"></span>
+            <input type="search" v-model="query" maxlength="200" :placeholder="t('knowledge.placeholder')">
+          </span>
+        </label>
+        <button type="submit" class="filter-clear">{{ t('knowledge.search') }}</button>
+      </form>
+      <p v-if="loading" class="empty-state" role="status">{{ t('knowledge.loading') }}</p>
+      <p v-else-if="error" class="empty-state" role="alert">{{ error }}
+        <button type="button" class="filter-clear" @click="search">{{ t('levelTwo.reload') }}</button>
+      </p>
+      <p v-else-if="!entries.length" class="empty-state" role="status">{{ t(appliedQuery ? 'knowledge.noMatches' : 'knowledge.empty') }}</p>
+      <template v-else>
+        <p class="board-results" role="status">{{ t('knowledge.results', { count: entries.length }) }}</p>
+        <ul class="knowledge-list">
+          <li v-for="entry in entries" :key="entry.id" class="knowledge-entry">
+            <button class="knowledge-toggle" type="button" :aria-expanded="selectedId === entry.id"
+              @click="showDetail(selectedId === entry.id ? null : entry.id)">
+              <span class="knowledge-kind">{{ kindLabel(entry.kind) }}</span>
+              <strong>{{ entry.title }}</strong>
+              <span class="knowledge-chevron" aria-hidden="true"></span>
+            </button>
+            <p v-if="entry.summary" class="knowledge-summary">{{ entry.summary }}</p>
+            <div class="knowledge-meta">
+              <span v-for="tag in entry.tags" :key="tag" class="knowledge-tag">#{{ tag }}</span>
+              <span>{{ t('knowledge.by', { name: entry.createdBy }) }}</span>
+              <time :datetime="entry.createdAt">{{ entry.createdAt }}</time>
+              <button v-if="entry.sourceTaskId" type="button" class="knowledge-source" @click="$emit('open-task', entry.sourceTaskId, $event)">{{ t('knowledge.sourceTask', { id: entry.sourceTaskId }) }}</button>
+              <code v-if="entry.sourceCommit">{{ t('knowledge.commit', { ref: entry.sourceCommit }) }}</code>
+            </div>
+            <div v-if="selectedId === entry.id" class="knowledge-detail">
+              <p v-if="detailError" role="alert">{{ detailError }}
+                <button type="button" class="filter-clear" @click="showDetail(entry.id)">{{ t('levelTwo.reload') }}</button>
+              </p>
+              <p v-else-if="!detail" role="status">{{ t('knowledge.loading') }}</p>
+              <p v-else class="knowledge-content">{{ detail.content }}</p>
+            </div>
+          </li>
+        </ul>
+      </template>
+    </section>
+  `,
+};
+
 const LevelTwo = {
-  components: { StatusBar },
+  components: { ProjectKnowledge, StatusBar },
   props: ['projectId', 'projects', 'projectSummary'],
   emits: ['back', 'jump'],
   data() {
@@ -433,7 +527,7 @@ const LevelTwo = {
       mobileLane: null,
       statusOrder: STATUS_ORDER,
       boardController: null,
-      viewMode: params.get('view') === 'dependencies' ? 'dependencies' : 'kanban',
+      viewMode: ['dependencies', 'knowledge'].includes(params.get('view')) ? params.get('view') : 'kanban',
       graph: null,
       graphError: null,
       graphLoading: false,
@@ -719,7 +813,7 @@ const LevelTwo = {
     setViewMode(mode) {
       this.viewMode = mode;
       const url = new URL(window.location.href);
-      if (mode === 'dependencies') url.searchParams.set('view', 'dependencies');
+      if (mode !== 'kanban') url.searchParams.set('view', mode);
       else url.searchParams.delete('view');
       window.history.replaceState(window.history.state, '', url);
       if (mode === 'dependencies' && !this.graph && !this.graphLoading) this.loadGraph();
@@ -958,20 +1052,22 @@ const LevelTwo = {
           <span class="board-progress">{{ doneCount }}/{{ totalCount }}</span>
         </div>
       </div>
-      <div v-if="board && totalCount" class="board-actions">
-        <div class="view-switch" role="group" :aria-label="t('levelTwo.viewSwitchLabel')">
+      <div v-if="board || error" class="board-actions">
+        <div v-if="board" class="view-switch" role="group" :aria-label="t('levelTwo.viewSwitchLabel')">
           <button type="button" :aria-pressed="viewMode === 'kanban'" :class="{ selected: viewMode === 'kanban' }" @click="setViewMode('kanban')">
             <span class="kanban-icon" aria-hidden="true"></span>{{ t('levelTwo.viewKanban') }}
           </button>
-          <button type="button" :aria-pressed="viewMode === 'dependencies'" :class="{ selected: viewMode === 'dependencies' }" @click="setViewMode('dependencies')">
+          <button v-if="totalCount" type="button" class="dependencies-tab" :aria-pressed="viewMode === 'dependencies'" :class="{ selected: viewMode === 'dependencies' }" @click="setViewMode('dependencies')">
             <span class="dependencies-icon" aria-hidden="true"></span>{{ t('levelTwo.viewDependencies') }}
           </button>
+          <button type="button" class="knowledge-tab" :aria-pressed="viewMode === 'knowledge'" :class="{ selected: viewMode === 'knowledge' }" @click="setViewMode('knowledge')">{{ t('knowledge.title') }}</button>
         </div>
       </div>
       <div v-if="error" class="empty-state" role="alert">
         {{ error }} <button type="button" class="filter-clear" @click="loadBoard">{{ t('levelTwo.reload') }}</button>
       </div>
       <p v-else-if="!board" class="empty-state" role="status">{{ t('levelTwo.loadingBoard') }}</p>
+      <project-knowledge v-else-if="viewMode === 'knowledge'" :key="projectId" :project-id="projectId" @open-task="openDetail"></project-knowledge>
       <p v-else-if="totalCount === 0" class="empty-state">{{ t('levelTwo.noTasks') }}</p>
       <template v-else>
         <section class="filter-panel task-filters" :aria-label="t('levelTwo.filterLabel')">

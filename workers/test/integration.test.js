@@ -17,7 +17,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const projectRoot = new URL('../../', import.meta.url);
 const workerRoot = new URL('../', import.meta.url);
 const token = randomBytes(32).toString('base64url');
-const tokenHash = createHash('sha256').update(token).digest('hex');
+const workerToken = randomBytes(32).toString('base64url');
+const deviceHashes = {
+  'integration-device': createHash('sha256').update(token).digest('hex'),
+  'integration-worker': createHash('sha256').update(workerToken).digest('hex')
+};
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const key = { ...publicKey.export({ format: 'jwk' }), kid: 'integration-key', alg: 'RS256', use: 'sig' };
 const owner = 'owner@example.test';
@@ -92,7 +96,7 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
               } } },
           { name: 'mcp', modules: true, script, compatibilityDate: '2026-11-04', compatibilityFlags: ['enable_request_signal'], outboundService,
             d1Databases: { DB: 'integration-db' }, bindings: { ...acceptanceEnv, BOARD_MODE: 'mcp',
-              MANAGEMENT_DEVICE_IDS: JSON.stringify(['integration-device']), MACHINE_TOKEN_HASHES: JSON.stringify({ 'integration-device': tokenHash }) } }
+              MANAGEMENT_DEVICE_IDS: JSON.stringify(['integration-device']), MACHINE_TOKEN_HASHES: JSON.stringify(deviceHashes) } }
         ] }));
       return { web: await mf.getWorker('web'), machine: await mf.getWorker('mcp'),
         db: await mf.getD1Database('DB', 'mcp') };
@@ -110,10 +114,10 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
     async function browser(path, jwt = assertion()) {
       return web.fetch('https://web.example.test' + path, { headers: { 'Cf-Access-Jwt-Assertion': jwt } });
     }
-    async function connect() {
+    async function connect(deviceToken = token) {
       const client = new Client({ name: 'workers-integration', version: '1' });
       const transport = new StreamableHTTPClientTransport(new URL('https://mcp.example.test/mcp'), {
-        requestInit: { headers: { Authorization: 'Bearer ' + token } },
+        requestInit: { headers: { Authorization: 'Bearer ' + deviceToken } },
         fetch: (input, init) => machine.fetch(input, init)
       });
       await client.connect(transport);
@@ -148,6 +152,112 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
         headers: { Authorization: 'Bearer ' + token } })).status, 200);
       assert.equal((await machine.fetch('https://mcp.example.test/mcp', { method: 'POST',
         headers: { Authorization: 'Bearer ' + token, Origin: 'https://web.example.test' } })).status, 403);
+    });
+
+    await t.test('project knowledge follows the Java contract through MCP and read-only D1 routes', async () => {
+      const worker = await connect(workerToken);
+      const invoke = (client, name, args) => client.callTool({ name, arguments: args });
+      const manage = async (name, args) => domain(await invoke(first, name, args));
+      const useKnowledge = async (name, args) => domain(await invoke(worker, name, args));
+      const { project } = await manage('create_project', { name: 'Knowledge library' });
+      const { project: other } = await manage('create_project', { name: 'Other knowledge library' });
+      const createSource = async projectId => {
+        const created = await manage('create_tasks', { projectId, tasks: [
+          { title: 'Source', description: 'Evidence', category: 'BACKEND', dependsOnIndexes: [], dependsOnTaskIds: [] }
+        ] });
+        return created[0].id;
+      };
+      const sourceTaskId = await createSource(project.id);
+      const foreignTaskId = await createSource(other.id);
+      const projectName = project.name;
+      const draftFields = { projectName, kind: 'PITFALL', title: 'ÉCLAIR title', content: 'Simple body',
+        tags: ['搜尋', '搜尋'], sourceTaskId, sourceCommit: 'aabbccd', createdBy: 'integration-worker' };
+      for (const invalid of [
+        { sourceTaskId: foreignTaskId },
+        { sourceCommit: 'no-commit' },
+        { content: 'token: dummy-fixture-value' },
+        { tags: ['invalid\nlabel'] }
+      ]) {
+        assert.equal((await invoke(worker, 'submit_knowledge_draft', { ...draftFields, ...invalid })).isError, true);
+      }
+      await assert.rejects(invoke(worker, 'submit_knowledge_draft', { ...draftFields, kind: 'pitfall' }),
+        error => error.code === -32602);
+      const draft = await useKnowledge('submit_knowledge_draft', draftFields);
+      assert.equal(draft.status, 'DRAFT');
+      assert.equal(draft.revision, 1);
+      assert.deepEqual(draft.tags, ['搜尋']);
+      assert.equal(draft.sourceTaskId, sourceTaskId);
+      assert.equal(draft.sourceCommit, 'aabbccd');
+      const knowledgeId = draft.id;
+      const detail = { projectName, knowledgeId };
+      const expectedSummary = 'SIGMA Σ ' + '🌱'.repeat(152);
+      const revise = { ...detail, expectedRevision: 1, kind: 'CONVENTION', title: 'Révision finale',
+        content: expectedSummary + ' Full text only', tags: ['Änderung'], sourceTaskId, sourceCommit: '123abcd' };
+      const approve = { ...detail, expectedRevision: 2, status: 'ACTIVE' };
+      const rest = '/api/projects/' + project.id + '/knowledge';
+      assert.equal((await browser(rest + '/' + knowledgeId)).status, 404);
+      assert.deepEqual(await (await browser(rest)).json(), []);
+      assert.deepEqual(await useKnowledge('search_knowledge', { projectName }), []);
+      assert.deepEqual((await useKnowledge('search_knowledge', { projectName, status: 'DRAFT', query: 'éclair' }))
+        .map(item => item.id), [knowledgeId]);
+      assert.equal((await useKnowledge('get_knowledge', detail)).content, 'Simple body');
+      assert.equal((await invoke(worker, 'get_knowledge', { ...detail, projectName: other.name })).isError, true);
+      assert.equal((await invoke(first, 'revise_knowledge_draft', { ...revise, sourceTaskId: foreignTaskId })).isError, true);
+      assert.equal((await invoke(worker, 'revise_knowledge_draft', revise)).isError, true);
+      assert.equal((await invoke(worker, 'review_knowledge', { ...approve, expectedRevision: 1 })).isError, true);
+      const revised = await manage('revise_knowledge_draft', revise);
+      assert.equal(revised.revision, 2);
+      assert.equal(revised.createdBy, draft.createdBy);
+      assert.equal(revised.createdAt, draft.createdAt);
+      assert.deepEqual(await useKnowledge('search_knowledge', { projectName, status: 'DRAFT', query: 'éclair' }), []);
+      assert.equal((await invoke(first, 'revise_knowledge_draft', revise)).isError, true, 'stale revision');
+      const active = await manage('review_knowledge', approve);
+      assert.equal(active.status, 'ACTIVE');
+      assert.equal(active.revision, 3);
+      assert.equal((await invoke(first, 'review_knowledge', { ...approve, status: 'DEPRECATED' })).isError, true);
+      assert.equal((await invoke(first, 'revise_knowledge_draft', { ...revise, expectedRevision: 3 })).isError, true);
+      for (const query of ['révision', 'sigma', 'änderung']) {
+        const summaries = await useKnowledge('search_knowledge', { projectName, query, limit: 1 });
+        assert.deepEqual(summaries.map(item => item.id), [knowledgeId]);
+        assert.equal(Object.hasOwn(summaries[0], 'content'), false);
+        assert.equal(summaries[0].summary, expectedSummary);
+        assert.equal(Object.hasOwn(summaries[0], 'search_terms'), false);
+        const response = await browser(rest + '?query=' + encodeURIComponent(query) + '&limit=1');
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), summaries);
+      }
+      assert.equal((await browser(rest + '?limit=31')).status, 400);
+      assert.equal((await browser(rest + '?limit=1e0')).status, 400);
+      assert.equal((await browser('/api/projects/' + other.id + '/knowledge/' + knowledgeId)).status, 404);
+      assert.equal(active.content, expectedSummary + ' Full text only');
+      assert.deepEqual(await (await browser(rest + '/' + knowledgeId)).json(), active);
+      assert.equal((await web.fetch('https://web.example.test' + rest, {
+        method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': assertion() }, body: '{}'
+      })).status, 403);
+      assert.equal((await web.fetch('https://web.example.test' + rest)).status, 401);
+
+      await manage('archive_project', { projectName, reason: 'Fixture archives only' });
+      assert.equal((await invoke(worker, 'submit_knowledge_draft', draftFields)).isError, true);
+      assert.equal((await invoke(first, 'review_knowledge', { ...approve, expectedRevision: 3, status: 'DEPRECATED' })).isError, true);
+      assert.equal((await browser(rest + '/' + knowledgeId)).status, 200);
+      await manage('restore_project', { projectName, reason: 'Fixture restores only' });
+      const retired = await manage('review_knowledge', { ...approve, expectedRevision: 3, status: 'DEPRECATED' });
+      assert.equal(retired.status, 'DEPRECATED');
+      assert.equal(retired.revision, 4);
+      assert.equal((await invoke(first, 'review_knowledge', { ...approve, expectedRevision: 4 })).isError, true);
+      assert.deepEqual(await useKnowledge('search_knowledge', { projectName }), []);
+      assert.deepEqual((await useKnowledge('search_knowledge', { projectName, status: 'DEPRECATED' }))
+        .map(item => item.id), [knowledgeId]);
+      assert.equal((await useKnowledge('get_knowledge', detail)).revision, 4);
+      assert.deepEqual(await (await browser(rest)).json(), []);
+      assert.equal((await browser(rest + '/' + knowledgeId)).status, 404);
+      const { results: audit } = await db.prepare(`SELECT actor,tool_name,decision FROM management_authorization_audit
+        WHERE tool_name IN ('review_knowledge','revise_knowledge_draft')`).all();
+      for (const tool_name of ['review_knowledge', 'revise_knowledge_draft']) {
+        assert.ok(audit.some(row => row.tool_name === tool_name && row.decision === 'DENIED'));
+        assert.ok(audit.some(row => row.tool_name === tool_name && row.decision === 'AUTHORIZED_ATTEMPT'
+          && row.actor === 'integration-device'));
+      }
     });
 
     await t.test('retired project workflow tools and read-only route are unavailable', async () => {

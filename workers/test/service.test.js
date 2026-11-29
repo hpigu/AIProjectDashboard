@@ -64,6 +64,52 @@ const claim = (s, category = "BACKEND", assignee = "worker") => s.execute("claim
 });
 const complete = (s, c, extra = {}) => s.execute("complete_task", { taskId: c.task.id, claimToken: c.claimToken, summary: "Implemented", verificationResults: [{ name: "tests", result: "PASSED" }], ...extra });
 const plain = (v) => JSON.parse(JSON.stringify(v));
+test('knowledge search matches within individual tags and preserves multiline text', async () => {
+  const { db, s } = setup();
+  await project(s);
+  const projectName = 'Example';
+  const create = (title, content) => s.execute('submit_knowledge_draft', {
+    projectName, kind: 'PITFALL', title, content, tags: ['Night', 'Åland'], createdBy: 'fixture'
+  });
+  const legacy = await create('Earlier candidate', 'Summary');
+  db.sql.prepare('UPDATE project_knowledge SET search_terms=? WHERE id=?')
+    .run(JSON.stringify(['earlier candidate', 'summary', 'night\nåland']), legacy.id);
+  const tagsOnly = await create('Current entry', 'Summary');
+  const title = await create('Night\nÅland', 'Summary');
+  const body = await create('Body match', 'Night\nÅland');
+  const found = async query => (await s.execute('search_knowledge', { projectName, query, status: 'DRAFT' }))
+    .map(entry => entry.id);
+  assert.deepEqual(await found('Night\nÅland'), [body.id, title.id]);
+  assert.deepEqual(await found('ÅLAND'), [body.id, title.id, tagsOnly.id, legacy.id]);
+});
+
+test('knowledge search trims the same query whitespace as Java', async () => {
+  const { s } = setup();
+  await project(s);
+  const projectName = 'Example';
+  const create = content => s.execute('submit_knowledge_draft', {
+    projectName, kind: 'PITFALL', title: 'Test entry', content, createdBy: 'fixture'
+  });
+  const ordinary = await create('Åland');
+  const noBreak = await create('U+00A0 in\u00a0between');
+  const found = async query => (await s.execute('search_knowledge', { projectName, query, status: 'DRAFT' }))
+    .map(entry => entry.id);
+  assert.deepEqual(await found('\u00a0'), [noBreak.id]);
+  assert.deepEqual(await found('\u001c ÅLAND\u3000'), [ordinary.id]);
+  assert.deepEqual(await found('\t \u3000'), [noBreak.id, ordinary.id]);
+});
+
+test('knowledge drafts preserve nonbreaking spaces and reject Java-blank titles', async () => {
+  const { s } = setup();
+  await project(s);
+  const input = { projectName: 'Example', kind: 'PITFALL', content: 'Summary', createdBy: 'fixture' };
+  for (const title of ['\u00a0', '\u00a0 Title \u00a0']) {
+    const draft = await s.execute('submit_knowledge_draft', { ...input, title });
+    assert.equal(draft.title, title);
+  }
+  await assert.rejects(s.execute('submit_knowledge_draft', { ...input, title: '\u001c \u3000' }), /不可為空白/);
+});
+
 test("projects deduplicate full names case-insensitively and seeded full roles persist", async () => {
   const { db, s } = setup();
   const p = await project(s);

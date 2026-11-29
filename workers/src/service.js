@@ -7,6 +7,7 @@ import { acceptanceSummary, recordAcceptance, assertCompletable, workBlockers } 
 const CATEGORIES = ["BACKEND", "FRONTEND", "TEST", "INFRA", "DOC", "OTHER"];
 const STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "DONE"];
 const ACTIONS = new Set([
+  "search_knowledge", "get_knowledge", "submit_knowledge_draft", "revise_knowledge_draft", "review_knowledge",
   "record_acceptance_event",
   "get_acceptance",
   "create_project",
@@ -27,7 +28,7 @@ const ACTIONS = new Set([
   "list_roles",
   "upsert_role"
 ]);
-const READ_ACTIONS = new Set(["get_acceptance", "list_tasks", "preview_archive_project", "get_role", "list_roles"]);
+const READ_ACTIONS = new Set(["search_knowledge", "get_knowledge", "get_acceptance", "list_tasks", "preview_archive_project", "get_role", "list_roles"]);
 class BoardError extends Error {
   constructor(message, status = 400, code = "INVALID_ARGUMENT") {
     super(message);
@@ -94,6 +95,35 @@ function constantEqual(a, b) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+const KNOWLEDGE_KINDS = ["DECISION", "CONVENTION", "PITFALL", "TROUBLESHOOTING"];
+const KNOWLEDGE_STATES = ["DRAFT", "ACTIVE", "DEPRECATED"];
+const knowledgeColumns = `id,kind,title,tags,status,revision,source_task_id AS sourceTaskId,
+  source_commit AS sourceCommit,created_by AS createdBy,created_at AS createdAt`;
+const knowledgeDto = row => ({ ...row, tags: JSON.parse(row.tags) });
+const knowledgeSecrets = [
+  /-----BEGIN [^-]*PRIVATE KEY-----/i,
+  /\bbearer\s+[a-z0-9._~+/=-]+/i,
+  /(?:password|passwd|secret|token|api[_-]?key|signing[_-]?key)[\s"']*[:=]\s*[^\s,;}]+/i,
+  /(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA)[a-z0-9_-]{12,}/i,
+  /[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/i,
+];
+// Match java.lang.String.strip() and keep nonbreaking spaces.
+const knowledgeWhitespace = /[\t-\r\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]/u;
+function stripKnowledgeWhitespace(value) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && knowledgeWhitespace.test(value[start])) start++;
+  while (end > start && knowledgeWhitespace.test(value[end - 1])) end--;
+  return value.slice(start, end);
+}
+function knowledgeText(value, name, max) {
+  check(typeof value === "string", `${name} 必須是字串`);
+  const result = stripKnowledgeWhitespace(value);
+  check(result.length > 0, `${name} 不可為空白`);
+  check(result.length <= max, `${name} 不可超過 ${max} 字`);
+  check(!knowledgeSecrets.some(pattern => pattern.test(value)), "知識內容含疑似憑證");
+  return result;
+}
 class BoardService {
   constructor(db, env = {}) {
     this.db = db;
@@ -111,11 +141,12 @@ class BoardService {
   async auditManagement(actor, tool, authorized) {
     await this.stmt('INSERT INTO management_authorization_audit(actor,tool_name,decision) VALUES(?,?,?)',actor,tool,authorized ? 'AUTHORIZED_ATTEMPT' : 'DENIED').run();
   }
-  async execute(action, args = {}) {
+  async execute(action, args = {}, trustedContext = {}) {
     check(ACTIONS.has(action), "不支援的工具");
     check(args && typeof args === "object" && !Array.isArray(args), "arguments 必須是物件");
     /** Request-scoped context: a shared BoardService may have concurrent callers. */
     const context = new BoardService(this.db, this.env);
+    context.trustedActor = trustedContext.managementActor;
     if (!READ_ACTIONS.has(action)) context.revision = (await this.first("SELECT revision FROM board_revision WHERE id=1")).revision;
     return context[action](args);
   }
@@ -424,6 +455,92 @@ class BoardService {
     if (["IN_PROGRESS", "BLOCKED"].includes(t.status)) await this.ownership(t, a.claimToken);
     if (t.status === to) return { task: taskDto(t), from: t.status, to, changed: false };
     return this.transition(t, to, optional(a.note, "note"));
+  }
+  async searchKnowledge(projectId, query, limit, status = "ACTIVE") {
+    await this.project(projectId);
+    const term = stripKnowledgeWhitespace(optional(query, "query") ?? "").toLowerCase();
+    check(term.length <= 200, "query 最多 200 字");
+    const count = limit ?? 10;
+    check(Number.isInteger(count) && count >= 1 && count <= 30, "limit 須為 1 至 30");
+    check(KNOWLEDGE_STATES.includes(status), "知識狀態無效");
+    // Only title and content allow line breaks. This also prevents cross-tag
+    // matches on earlier rows whose normalized tags were stored as one string.
+    const canMatchTag = term.includes("\n") ? 0 : 1;
+    const rows = await this.all(`SELECT ${knowledgeColumns},substr(content,1,160) AS summary FROM project_knowledge
+      WHERE project_id=? AND status=? AND (?='' OR EXISTS (
+        SELECT 1 FROM json_each(search_terms) WHERE (key<2 OR ?=1) AND instr(value,?)>0))
+      ORDER BY id DESC LIMIT ?`, projectId, status, term, canMatchTag, term, count);
+    return rows.map(knowledgeDto);
+  }
+  async knowledgeDetail(projectId, knowledgeId, activeOnly = true) {
+    const row = await this.first(`SELECT ${knowledgeColumns},content FROM project_knowledge
+      WHERE project_id=? AND id=? AND (?=0 OR status='ACTIVE')`,
+      projectId, id(knowledgeId), activeOnly ? 1 : 0);
+    check(row, "找不到專案知識", 404);
+    return knowledgeDto(row);
+  }
+  async search_knowledge(a) {
+    const project = await this.namedProject(a.projectName);
+    return this.searchKnowledge(project.id, a.query, a.limit, a.status ?? "ACTIVE");
+  }
+  async get_knowledge(a) {
+    const project = await this.namedProject(a.projectName);
+    return this.knowledgeDetail(project.id, a.knowledgeId, false);
+  }
+  async knowledgeFields(a, projectId) {
+    check(KNOWLEDGE_KINDS.includes(a.kind), "知識分類無效");
+    const title = knowledgeText(a.title, "title", 200);
+    const content = knowledgeText(a.content, "content", 8000);
+    const tags = array(a.tags ?? [], "tags");
+    check(tags.length <= 10, "標籤最多 10 個");
+    const cleanTags = [...new Set(tags.map(tag => knowledgeText(tag, "tag", 40)))];
+    check(cleanTags.every(tag => !/[\u0000-\u001f\u007f-\u009f]/u.test(tag)), "標籤含控制字元");
+    const sourceCommit = a.sourceCommit ?? null;
+    check(sourceCommit === null || typeof sourceCommit === "string" && /^[a-f0-9]{7,64}$/i.test(sourceCommit), "來源 commit 格式錯誤");
+    const sourceTaskId = a.sourceTaskId ?? null;
+    if (sourceTaskId !== null) {
+      check(await this.first("SELECT id FROM task WHERE project_id=? AND id=?", projectId, id(sourceTaskId)), "來源任務不屬於專案");
+    }
+    // D1's SQLite lower() only folds ASCII. Normalize each searchable field
+    // before storing so Unicode searches use the same folding as Java.
+    const searchTerms = [title, content, ...cleanTags].map(value => value.toLowerCase());
+    return [a.kind, title, content, JSON.stringify(cleanTags), JSON.stringify(searchTerms), sourceTaskId, sourceCommit];
+  }
+  async submit_knowledge_draft(a) {
+    const project = await this.namedProject(a.projectName);
+    this.active(project);
+    const fields = await this.knowledgeFields(a, project.id);
+    const author = knowledgeText(a.createdBy, "createdBy", 60);
+    const result = await this.commit([this.stmt(`INSERT INTO project_knowledge
+      (project_id,kind,title,content,tags,search_terms,source_task_id,source_commit,created_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`, project.id, ...fields, author, now())]);
+    return this.knowledgeDetail(project.id, result.at(-1).meta.last_row_id, false);
+  }
+  async revise_knowledge_draft(a) {
+    check(this.trustedActor, "需管理權限", 403);
+    const project = await this.namedProject(a.projectName);
+    this.active(project);
+    const fields = await this.knowledgeFields(a, project.id);
+    await this.commit([this.stmt(`UPDATE project_knowledge
+      SET kind=?,title=?,content=?,tags=?,search_terms=?,source_task_id=?,source_commit=?,revision=revision+1
+      WHERE project_id=? AND id=? AND status='DRAFT' AND revision=?`,
+      ...fields, project.id, id(a.knowledgeId), id(a.expectedRevision)), ...this.assertChanged()]);
+    return this.knowledgeDetail(project.id, a.knowledgeId, false);
+  }
+  async review_knowledge(a) {
+    check(this.trustedActor, "需管理權限", 403);
+    const project = await this.namedProject(a.projectName);
+    this.active(project);
+    const entry = await this.knowledgeDetail(project.id, a.knowledgeId, false);
+    const status = a.status;
+    check(status === "ACTIVE" || status === "DEPRECATED", "審核目標必須為 ACTIVE 或 DEPRECATED");
+    check(entry.status === "DRAFT" || entry.status === "ACTIVE" && status === "DEPRECATED",
+      "不允許的知識狀態轉換", 409);
+    await this.commit([this.stmt(`UPDATE project_knowledge SET status=?,revision=revision+1
+      WHERE project_id=? AND id=? AND status=? AND revision=?`,
+      status, project.id, entry.id, entry.status, id(a.expectedRevision)),
+      ...this.assertChanged()]);
+    return { ...entry, status, revision: entry.revision + 1 };
   }
   async record_acceptance_event(a) {
     return recordAcceptance(this, a);

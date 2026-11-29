@@ -4,6 +4,8 @@ import { createHandler } from '../src/index.js';
 import { handleMcp } from '../src/mcp.js';
 const request = (name,args) => new Request('https://mcp.example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
 const management = {
+ revise_knowledge_draft:{projectName:'project',knowledgeId:1,expectedRevision:1,kind:'DECISION',title:'title',content:'content'},
+ review_knowledge:{projectName:'project',knowledgeId:1,status:'ACTIVE',expectedRevision:1},
  create_project:{name:'project'},create_tasks:{projectId:1,tasks:[{title:'task',description:'',category:'BACKEND',dependsOnIndexes:[],dependsOnTaskIds:[]}]},
  reset_task_claim:{taskId:1},update_task_details:{taskId:1,title:'edited',expectedVersion:1},set_task_dependencies:{taskId:1,prerequisiteTaskIds:[],expectedVersion:1},
  preview_archive_project:{projectName:'project'},archive_project:{projectName:'project',reason:'approved'},restore_project:{projectName:'project',reason:'approved'},upsert_role:{name:'qa',instructions:'approved'}

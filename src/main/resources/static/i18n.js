@@ -28,6 +28,12 @@
 
   const dictionaries = {
     'zh-TW': {
+      knowledge: {
+        title: '知識庫', query: '搜尋已核准知識', placeholder: '輸入關鍵字或標籤', search: '搜尋',
+        loading: '讀取知識中…', noMatches: '找不到符合的知識，請試試其他關鍵字。', empty: '此專案尚無已核准的知識。',
+        results: '顯示 {count} 筆已核准知識（最多 30 筆）', by: '建立者 {name}', sourceTask: '來源任務 #{id}', commit: 'Commit {ref}',
+        kind: { DECISION: '技術決策', CONVENTION: '開發規範', PITFALL: '踩雷紀錄', TROUBLESHOOTING: '問題排查' },
+      },
       acceptance: {
         title: '需求與驗收摘要', accepted: '目前契約的必要驗收與獨立審查已通過；不代表所有需求已完全符合或已發布。', blocked: '目前不能確認結案',
         passed: '已通過案例', none: '尚無', unknown: '資源／成本：未知（未連接受信任的計量來源）', details: '展開版本與驗收證據',
@@ -215,6 +221,12 @@
       },
     },
     'en': {
+      knowledge: {
+        title: 'Knowledge', query: 'Search approved knowledge', placeholder: 'Keyword or tag', search: 'Search',
+        loading: 'Loading knowledge…', noMatches: 'No matching entries. Try a different keyword.', empty: 'This project has no approved knowledge yet.',
+        results: 'Showing {count} approved entries (up to 30)', by: 'Created by {name}', sourceTask: 'Source task #{id}', commit: 'Commit {ref}',
+        kind: { DECISION: 'Technical decision', CONVENTION: 'Development convention', PITFALL: 'Pitfall', TROUBLESHOOTING: 'Troubleshooting' },
+      },
       acceptance: {
         title: 'Requirements and acceptance', accepted: 'Required checks and independent review passed for this contract; this does not prove complete correctness or release.', blocked: 'Closure is not confirmed',
         passed: 'Passed cases', none: 'None', unknown: 'Resources / cost: unknown (no trusted metering source)', details: 'Expand versions and evidence',
