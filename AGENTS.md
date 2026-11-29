@@ -79,7 +79,7 @@ QA 從原始需求、文件與專案規則出發，在隔離環境探索實際�
 
 ## MCP 工具治理與授權
 
-一般 MCP 工具沒有通用 caller identity。九項管理工具（含 preview）由獨立後端邊界
+一般 MCP 工具沒有通用 caller identity。管理工具（含 preview、revise_knowledge_draft 與 review_knowledge）由獨立後端邊界
 預設拒絕：Java 要求至少 32 字元 BOARD_MANAGEMENT_TOKEN 與 leader 專用 Bearer
 header；Workers 以 MANAGEMENT_DEVICE_IDS JSON 陣列比對驗證成功的 deviceId。
 管理憑證與驗收簽署金鑰均不得交給 worker。授權嘗試寫 management_authorization_audit，
@@ -89,7 +89,7 @@ AUTHORIZED_ATTEMPT 不代表業務動作成功；不保存 secret／args。驗�
 詳見 [管理授權](docs/authorization-boundaries.md)與[驗收協定](docs/acceptance-protocol.md)。
 工具名稱以 server tools/list 或 /api/health 為準，client 白名單仍不能代替後端授權。
 
-五個 worker 的白名單只含 `get_role` 與任務生命週期工具
+五個 worker 的白名單包含知識查詢／提交草稿（`search_knowledge`、`get_knowledge`、`submit_knowledge_draft`）、`get_role` 與任務生命週期工具
 `claim_next_task`、`block_task`、`report_implementation`、`complete_task`、`update_task_status`。沒有獨立的
 `resume_task`／`release_task`：兩者都用 `update_task_status`（轉為 `IN_PROGRESS`／
 `TODO`）。`reset_task_claim` 是 leader 在確認 worker 遺失 claim token 後才用的

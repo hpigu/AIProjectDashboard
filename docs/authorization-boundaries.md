@@ -4,7 +4,7 @@
 
 ## 管理工具預設拒絕
 
-`create_project`、`create_tasks`、`reset_task_claim`、`update_task_details`、`set_task_dependencies`、`preview_archive_project`、`archive_project`、`restore_project`、`upsert_role` 需要獨立管理授權。即使 preview 不變更資料，也屬管理邊界。未設定或授權不符時預設拒絕；claim token 不提供管理權限，角色文字也不能擴權。
+`create_project`、`create_tasks`、`reset_task_claim`、`update_task_details`、`set_task_dependencies`、`preview_archive_project`、`archive_project`、`restore_project`、`upsert_role`、`revise_knowledge_draft`、`review_knowledge` 需要獨立管理授權。即使 preview 不變更資料，也屬管理邊界。未設定或授權不符時預設拒絕；claim token 不提供管理權限，角色文字也不能擴權。
 
 Java 本機服務由維護者設定至少 32 字元的隨機 `BOARD_MANAGEMENT_TOKEN`，只有 leader 專用 client 在管理請求帶 `Authorization: Bearer <管理token>`。不要將 token 寫進 repo、角色內容、派工訊息、一般 worker 共用的 connector 或 shell 指令歷史。若 client 無法將 leader 與 worker 的憑證隔離，不應把管理憑證配給該共用 client；先使用分開設定的 client。設定憑證不是授權所有操作，封存、更新角色、部署與外部寫入仍需使用者對應授權。
 
@@ -23,4 +23,4 @@ Workers 使用 `MANAGEMENT_DEVICE_IDS` JSON 字串陣列，與既有驗證流程
 
 驗收 HMAC 另由 `BOARD_ACCEPTANCE_AUTHORITIES` 設定專案範圍、事件權限、runner profile 與每個 actor 的不同金鑰。管理 token 不可簽署驗收；驗收金鑰也不提供管理工具權限。RUN 執行器與需求核准、REVIEW、例外核准分離，詳見[驗收協定](acceptance-protocol.md)。
 
-worker 只取得最小生命週期工具，不能取得 leader 管理憑證、核准裝置身分或驗收簽署金鑰。需要改規格、相依、角色或復原 claim 時，只回報事實與建議，由已授權 leader 操作。repo 指引更新不會同步既有線上角色；請維護者先閱讀、比對，取得當前明確授權後再更新。
+worker 可查詢知識、提交草稿及使用最小生命週期工具，不能取得 leader 管理憑證、核准裝置身分或驗收簽署金鑰。需要改規格、相依、角色或復原 claim 時，只回報事實與建議，由已授權 leader 操作。repo 指引更新不會同步既有線上角色；請維護者先閱讀、比對，取得當前明確授權後再更新。

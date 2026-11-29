@@ -52,6 +52,7 @@ The script prints PASS/FAIL for each check and exits non-zero on failure.
 | Same-origin vendor assets | `OperationalSafetyConfigurationTest`, `FrontendStaticAssetsTest` | CSP violation listener | - |
 | API and vendor availability | `FrontendStaticAssetsTest` | - | - |
 | SSE content type and access | `SecurityHeadersFilterTest` | `checkSseRecovery()` with the real local SSE endpoint and fixture project responses | Restart server manually |
+| Approved knowledge search, empty state, on-demand text detail, source task, two locales and viewport widths | - | `checkKnowledgeBrowser()` with isolated fixture | - |
 | Multiple worker cards, assignee filters, status events and counts | - | `checkMultipleWorkers()` with isolated fixture | - |
 | Reconnect, archive/restore, edited task views, and delayed status events | - | Live-update browser fixtures | - |
 | Responsive horizontal overflow | - | `checkNoHorizontalOverflow()` | Review extreme content |

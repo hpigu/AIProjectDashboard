@@ -15,6 +15,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.net.URI;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.datasource.url=jdbc:h2:mem:mcp-protocol-e2e;DB_CLOSE_DELAY=-1",
         "spring.jpa.hibernate.ddl-auto=validate",
-        "logging.file.name=/tmp/ai-project-board-mcp-e2e-test.log",
+        "logging.file.name=${BOARD_LOG_FILE:/tmp/ai-project-board-mcp-e2e-test.log}",
         // 這個測試只驗協定層，不需要排程備份在背景寫檔。
         "BOARD_MANAGEMENT_TOKEN=e2e-management-only-credential-1234567890",
         "board.backup.schedule.enabled=false"
@@ -54,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class McpProtocolE2ETest {
 
     private static final String PROTOCOL_VERSION = "2024-11-05";
+    private static final String MANAGEMENT_BEARER = "Bearer e2e-management-only-credential-1234567890";
 
     /**
      * 這份清單就是對 agent 的公開契約。少一個代表某個能力悄悄消失了，多一個代表
@@ -62,6 +65,7 @@ class McpProtocolE2ETest {
     private static final List<String> EXPECTED_TOOLS = List.of(
             "archive_project", "block_task", "claim_next_task", "complete_task",
             "create_project", "create_tasks", "get_role", "list_roles", "list_tasks",
+            "get_knowledge", "search_knowledge", "submit_knowledge_draft", "revise_knowledge_draft", "review_knowledge",
             "get_acceptance", "record_acceptance_event", "report_implementation",
             "preview_archive_project", "reset_task_claim", "restore_project",
             "set_task_dependencies", "update_task_details", "update_task_status", "upsert_role");
@@ -209,6 +213,172 @@ class McpProtocolE2ETest {
                 .isEqualTo("ACTIVE");
     }
 
+    @Test
+    void knowledgeLifecycleKeepsSourceAndHidesUnapprovedContentFromRest() {
+        String projectName = "Knowledge lifecycle fixture";
+        long projectId = createKnowledgeProject(projectName);
+        long sourceTaskId = createKnowledgeSourceTask(projectId);
+        var input = Map.of("projectName", projectName, "kind", "PITFALL", "title", "ÉCLAIR draft",
+                "content", "Knowledge detail body", "tags", List.of("Release", "QA", "QA"),
+                "sourceTaskId", sourceTaskId, "sourceCommit", "9792136", "createdBy", "fixture");
+        JsonNode draft = readTree(textContent(callTool("submit_knowledge_draft", input)));
+        long knowledgeId = draft.path("id").asLong();
+        assertThat(draft.path("status").asText()).isEqualTo("DRAFT");
+        assertThat(draft.path("revision").asLong()).isEqualTo(1);
+        assertThat(draft.path("sourceTaskId").asLong()).isEqualTo(sourceTaskId);
+        assertThat(draft.path("sourceCommit").asText()).isEqualTo("9792136");
+        assertThat(toTextList(draft.path("tags"))).containsExactly("Release", "QA");
+        assertThat(Instant.parse(draft.path("createdAt").asText())).isBeforeOrEqualTo(Instant.now());
+
+        String api = "http://localhost:" + port + "/api/projects/" + projectId;
+        String collection = api + "/knowledge";
+        String details = collection + "/" + knowledgeId;
+        assertThat(restTemplate.getForEntity(details, String.class).getStatusCode().value()).isEqualTo(404);
+        assertThat(restTemplate.getForObject(collection, String.class)).isEqualTo("[]");
+        assertThat(textContent(callTool("search_knowledge",
+                Map.of("projectName", projectName)))).isEqualTo("[]");
+        JsonNode draftSearch = readTree(textContent(callTool("search_knowledge",
+                Map.of("projectName", projectName, "query", "éclair", "status", "DRAFT", "limit", 1))));
+        assertThat(draftSearch.get(0).path("id").asLong()).isEqualTo(knowledgeId);
+        assertThat(draftSearch.get(0).has("content")).isFalse();
+        assertThat(textContent(callTool("search_knowledge",
+                Map.of("projectName", projectName, "query", "Release\nQA", "status", "DRAFT")))).isEqualTo("[]");
+
+        String expectedSummary = "Knowledge " + "🌱".repeat(150);
+        var revise = Map.of("projectName", projectName, "knowledgeId", knowledgeId, "expectedRevision", 1,
+                "kind", "DECISION", "title", "Revised title", "content", expectedSummary + " Full text only",
+                "tags", List.of("Rollout"), "sourceTaskId", sourceTaskId, "sourceCommit", "9792136");
+        assertThat(post(jsonRpc(requestId.getAndIncrement(), "tools/call",
+                Map.of("name", "revise_knowledge_draft", "arguments", revise)), null)
+                .getStatusCode().value()).isEqualTo(403);
+        JsonNode revised = readTree(textContent(callTool("revise_knowledge_draft", revise)));
+        assertThat(revised.path("revision").asLong()).isEqualTo(2);
+        assertThat(revised.path("createdAt").asText()).isEqualTo(draft.path("createdAt").asText());
+        assertThat(revised.path("createdBy").asText()).isEqualTo("fixture");
+        assertThat(callTool("revise_knowledge_draft", revise).path("isError").asBoolean()).isTrue();
+
+        Map<String, Object> approval = Map.of("projectName", projectName, "knowledgeId", knowledgeId,
+                "expectedRevision", 2, "status", "ACTIVE");
+        assertThat(post(jsonRpc(requestId.getAndIncrement(), "tools/call",
+                Map.of("name", "review_knowledge", "arguments", approval)), null)
+                .getStatusCode().value()).isEqualTo(403);
+        JsonNode active = readTree(textContent(callTool("review_knowledge", approval)));
+        assertThat(active.path("revision").asLong()).isEqualTo(3);
+        assertThat(active.path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(callTool("review_knowledge", approval).path("isError").asBoolean()).isTrue();
+        assertThat(readTree(restTemplate.getForObject(details, String.class))).isEqualTo(active);
+        long otherProjectId = createKnowledgeProject("Other active knowledge fixture");
+        assertThat(restTemplate.getForEntity("http://localhost:" + port + "/api/projects/" + otherProjectId
+                + "/knowledge/" + knowledgeId, String.class).getStatusCode().value()).isEqualTo(404);
+        JsonNode summary = readTree(restTemplate.getForObject(collection + "?query=KNOWLEDGE&limit=1", String.class));
+        assertThat(summary.get(0).path("sourceTaskId").asLong()).isEqualTo(sourceTaskId);
+        assertThat(summary.get(0).has("content")).isFalse();
+        assertThat(summary.get(0).path("summary").asText()).isEqualTo(expectedSummary);
+        assertThat(active.path("content").asText()).isEqualTo(expectedSummary + " Full text only");
+        assertThat(restTemplate.getForEntity(api + "/tasks/" + sourceTaskId + "/history", String.class)
+                .getStatusCode().value()).isEqualTo(200);
+        assertThat(restTemplate.getForEntity(api + "/tasks/" + sourceTaskId + "/acceptance", String.class)
+                .getStatusCode().value()).isEqualTo(200);
+        assertThat(restTemplate.postForEntity(collection, input, String.class).getStatusCode().value()).isEqualTo(405);
+        var audit = auditDb.queryForList("""
+                SELECT tool_name, decision FROM management_authorization_audit
+                WHERE tool_name IN ('review_knowledge', 'revise_knowledge_draft')
+                """);
+        for (String name : List.of("review_knowledge", "revise_knowledge_draft")) {
+            for (String decision : List.of("DENIED", "AUTHORIZED_ATTEMPT")) {
+                assertThat(audit).contains(Map.of("TOOL_NAME", name, "DECISION", decision));
+            }
+        }
+        JsonNode deprecated = readTree(textContent(callTool("review_knowledge", Map.of(
+                "projectName", projectName, "knowledgeId", knowledgeId, "expectedRevision", 3, "status", "DEPRECATED"))));
+        assertThat(deprecated.path("revision").asLong()).isEqualTo(4);
+        assertThat(deprecated.path("status").asText()).isEqualTo("DEPRECATED");
+        assertThat(restTemplate.getForEntity(details, String.class).getStatusCode().value()).isEqualTo(404);
+        assertThat(restTemplate.getForObject(collection, String.class)).isEqualTo("[]");
+        JsonNode historical = readTree(textContent(callTool("get_knowledge",
+                Map.of("projectName", projectName, "knowledgeId", knowledgeId))));
+        assertThat(historical).isEqualTo(deprecated);
+    }
+
+    @Test
+    void projectKnowledgeRejectsSensitiveFieldsForeignSourceAndArchivedWrites() {
+        String projectName = "Knowledge isolation fixture";
+        String otherName = "Unrelated knowledge fixture";
+        long project = createKnowledgeProject(projectName);
+        long other = createKnowledgeProject(otherName);
+        long foreignTask = createKnowledgeSourceTask(other);
+        var fields = new java.util.HashMap<String, Object>(Map.of("projectName", projectName,
+                "kind", "TROUBLESHOOTING", "title", "Knowledge reference", "content", "Safe investigation notes",
+                "sourceTaskId", foreignTask, "createdBy", "fixture"));
+        assertThat(callTool("submit_knowledge_draft", fields).path("isError").asBoolean()).isTrue();
+        fields.remove("sourceTaskId");
+        fields.put("content", "api_key=synthetic-placeholder");
+        assertThat(callTool("submit_knowledge_draft", fields).path("isError").asBoolean()).isTrue();
+        fields.put("content", "Bearer\u00A0synthetic-placeholder");
+        assertThat(callTool("submit_knowledge_draft", fields).path("isError").asBoolean())
+                .as("Bearer pattern with a Unicode space").isTrue();
+        fields.put("content", "https://fixture:synthetic\u00A0placeholder@example.invalid");
+        assertThat(callTool("submit_knowledge_draft", fields).path("isError").asBoolean())
+                .as("existing credential URL detection still rejects Unicode spaces in values").isTrue();
+        fields.put("content", "Safe investigation notes");
+        fields.put("sourceCommit", "invalid-commit");
+        assertThat(callTool("submit_knowledge_draft", fields).path("isError").asBoolean()).isTrue();
+        fields.remove("sourceCommit");
+        JsonNode draft = readTree(textContent(callTool("submit_knowledge_draft", fields)));
+        long knowledgeId = draft.path("id").asLong();
+        assertThat(draft.path("sourceTaskId").isNull()).isTrue();
+        assertThat(draft.path("sourceCommit").isNull()).isTrue();
+        Map<String, Object> foreignDetail = Map.of("projectName", otherName, "knowledgeId", knowledgeId);
+        assertThat(callTool("get_knowledge", foreignDetail).path("isError").asBoolean()).isTrue();
+        assertThat(callTool("archive_project", Map.of("projectName", projectName, "reason", "isolated fixture"))
+                .path("isError").asBoolean()).isFalse();
+        assertThat(callTool("submit_knowledge_draft", fields).path("isError").asBoolean()).isTrue();
+        assertThat(callTool("review_knowledge", Map.of("projectName", projectName, "knowledgeId", knowledgeId,
+                "expectedRevision", 1, "status", "ACTIVE")).path("isError").asBoolean()).isTrue();
+        var revise = new java.util.HashMap<String, Object>(fields);
+        revise.remove("createdBy");
+        revise.put("knowledgeId", knowledgeId);
+        revise.put("expectedRevision", 1);
+        assertThat(callTool("revise_knowledge_draft", revise).path("isError").asBoolean()).isTrue();
+        assertThat(restTemplate.getForEntity("http://localhost:" + port + "/api/projects/" + other
+                + "/knowledge/" + knowledgeId, String.class).getStatusCode().value()).isEqualTo(404);
+        assertThat(restTemplate.getForObject("http://localhost:" + port + "/api/projects/" + project
+                + "/knowledge", String.class)).isEqualTo("[]");
+        JsonNode archived = readTree(textContent(callTool("get_knowledge", Map.of("projectName", projectName,
+                "knowledgeId", knowledgeId))));
+        assertThat(archived).isEqualTo(draft);
+    }
+
+    @Test
+    void knowledgeRestLimitAcceptsOnlyDecimalValuesInRangeAndDefaultsOnBlank() {
+        long projectId = createKnowledgeProject("Knowledge limit fixture");
+        String collection = "http://localhost:" + port + "/api/projects/" + projectId + "/knowledge";
+        for (String query : List.of("", "?limit=", "?limit=%20%09%C2%A0", "?limit=1", "?limit=30",
+                "?limit=%20%2B02%20", "?limit=1&limit=0x10")) {
+            var response = restTemplate.getForEntity(URI.create(collection + query), String.class);
+            assertThat(response.getStatusCode().value()).as("limit query %s", query).isEqualTo(200);
+            assertThat(response.getBody()).isEqualTo("[]");
+        }
+        for (String query : List.of("?limit=0x10", "?limit=0X1", "?limit=1e1", "?limit=1.0", "?limit=1,2",
+                "?limit=1%202", "?limit=%D9%A1", "?limit=-1", "?limit=0", "?limit=31",
+                "?limit=9999999999", "?limit=0x10&limit=1")) {
+            var response = restTemplate.getForEntity(URI.create(collection + query), String.class);
+            assertThat(response.getStatusCode().value()).as("limit query %s", query).isEqualTo(400);
+        }
+    }
+
+    private long createKnowledgeProject(String name) {
+        assertThat(callTool("create_project", Map.of("name", name)).path("isError").asBoolean()).isFalse();
+        return auditDb.queryForObject("SELECT id FROM project WHERE name=?", Long.class, name);
+    }
+
+    private long createKnowledgeSourceTask(long projectId) {
+        assertThat(callTool("create_tasks", Map.of("projectId", projectId, "tasks", List.of(Map.of(
+                "title", "Source evidence", "category", "BACKEND", "description", "Isolated source",
+                "dependsOnIndexes", List.of(), "dependsOnTaskIds", List.of())))).path("isError").asBoolean()).isFalse();
+        return auditDb.queryForObject("SELECT id FROM task WHERE project_id=?", Long.class, projectId);
+    }
+
     private static List<Boolean> claimableFlags(JsonNode graph) {
         List<Boolean> flags = new ArrayList<>();
         graph.path("nodes").forEach(node -> flags.add(node.path("claimable").asBoolean()));
@@ -339,9 +509,15 @@ class McpProtocolE2ETest {
     }
 
     private ResponseEntity<String> post(Map<String, Object> body) {
+        return post(body, MANAGEMENT_BEARER);
+    }
+
+    private ResponseEntity<String> post(Map<String, Object> body, String authorization) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", "Bearer e2e-management-only-credential-1234567890");
+        if (authorization != null) {
+            headers.set(HttpHeaders.AUTHORIZATION, authorization);
+        }
         // Streamable HTTP 要求客戶端同時接受兩種型別：伺服器可以回單一 JSON，
         // 也可以改用 SSE 串流回應，客戶端不能假設是哪一種。
         headers.set(HttpHeaders.ACCEPT, "application/json, text/event-stream");

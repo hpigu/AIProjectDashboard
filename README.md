@@ -4,6 +4,8 @@
 > missed prerequisites, or unverifiable "done" claims. Local by default, with
 > optional single-user cloud hosting.
 
+Share project decisions and troubleshooting notes across sessions through the [project knowledge MCP tools](docs/mcp-tools.md#project-knowledge). The Dashboard shows approved entries and their sources.
+
 [Traditional Chinese 繁體中文](README.zh-TW.md) ·
 [Latest release](https://github.com/hpigu/AIProjectDashboard/releases/latest) ·
 [Installation guide](docs/installation.md) ·

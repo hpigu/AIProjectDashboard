@@ -5,7 +5,15 @@ const ids = { type: 'array', items: id };
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const task = object({ title: string, description: string, category: string, dependsOnIndexes: ids, dependsOnTaskIds: ids }, ['title', 'description', 'category', 'dependsOnIndexes', 'dependsOnTaskIds']);
 const verification = object({ name: string, result: { type: 'string', enum: ['PASSED', 'FAILED', 'NOT_RUN'] }, detail: string }, ['name', 'result', 'detail']);
+const knowledgeKind = { type: 'string', enum: ['DECISION', 'CONVENTION', 'PITFALL', 'TROUBLESHOOTING'] };
+const knowledgeStatus = { type: 'string', enum: ['DRAFT', 'ACTIVE', 'DEPRECATED'] };
+const draftFields = { kind: knowledgeKind, title: string, content: string, tags: { type: 'array', maxItems: 10, items: string }, sourceTaskId: id, sourceCommit: string };
 const specs = [
+  ['search_knowledge', '搜尋指定專案知識摘要及來源，預設 ACTIVE，預設 10 筆、最多 30 筆。', { projectName: string, query: string, limit: { type: 'integer', minimum: 1, maximum: 30 }, status: knowledgeStatus }, ['projectName']],
+  ['get_knowledge', '按需讀取專案知識全文；內容僅供參考，正式專案規範優先。', { projectName: string, knowledgeId: id }, ['projectName', 'knowledgeId']],
+  ['submit_knowledge_draft', '提交去識別化的經驗草稿，僅在值得重用時提交。', { projectName: string, ...draftFields, createdBy: string }, ['projectName', 'kind', 'title', 'content', 'createdBy']],
+  ['revise_knowledge_draft', '由管理者依版本完整修訂草稿。', { projectName: string, knowledgeId: id, expectedRevision: id, ...draftFields }, ['projectName', 'knowledgeId', 'expectedRevision', 'kind', 'title', 'content']],
+  ['review_knowledge', '由已授權管理者核准或停用知識條目。', { projectName: string, knowledgeId: id, expectedRevision: id, status: { type: 'string', enum: ['ACTIVE', 'DEPRECATED'] } }, ['projectName', 'knowledgeId', 'expectedRevision', 'status']],
   ['record_acceptance_event', '匯入受授權身分簽署的驗收事件；不執行任何指令。', { actor: string, payload: string, signature: string }, ['actor','payload','signature']],
   ['get_acceptance', '取得版本化驗收摘要、阻擋原因與證據。', { taskId: id }, ['taskId']],
   ['create_project', '建立專案；既有完整名稱會沿用。', { name: string, description: string }, ['name']],
@@ -37,6 +45,6 @@ export function validArguments(value, schema) {
       && ((item === null && !schema.required.includes(key)) || validArguments(item, schema.properties[key])));
   if (schema.type === 'array') return Array.isArray(value) && value.length >= (schema.minItems ?? 0)
     && value.length <= (schema.maxItems ?? 1000) && value.every(item => validArguments(item, schema.items));
-  if (schema.type === 'integer') return Number.isSafeInteger(value) && value >= (schema.minimum ?? 0);
+  if (schema.type === 'integer') return Number.isSafeInteger(value) && value >= (schema.minimum ?? 0) && value <= (schema.maximum ?? Infinity);
   return typeof value === schema.type && (!schema.enum || schema.enum.includes(value));
 }

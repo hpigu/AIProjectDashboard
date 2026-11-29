@@ -73,6 +73,56 @@ class MigrationCompatibilityTest {
         }
     }
 
+    @Test
+    void v15ProjectsAndTaskEvidenceRemainAvailableAfterAddingProjectKnowledge() throws Exception {
+        String url = "jdbc:h2:file:" + tempDir.resolve("knowledge-upgrade-22") + ";DB_CLOSE_ON_EXIT=FALSE";
+        Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
+                .target("15").load().migrate();
+
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var statement = connection.createStatement()) {
+            statement.execute("""
+                    INSERT INTO project (id, name, normalized_name, status, created_at, updated_at)
+                    VALUES (17, 'Known project', 'known project', 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """);
+            statement.execute("""
+                    INSERT INTO task (id, project_id, title, status, category, sort_order, created_at, updated_at)
+                    VALUES (27, 17, 'Existing task', 'TODO', 'BACKEND', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """);
+            statement.execute("""
+                    INSERT INTO acceptance_event (event_id, project_id, task_id, actor, kind, payload)
+                    VALUES ('fixture-knowledge-upgrade', 17, 27, 'fixture', 'CONTRACT', '{"fixture":true}')
+                    """);
+            statement.execute("SHUTDOWN");
+        }
+
+        Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration").load().migrate();
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var statement = connection.createStatement()) {
+            statement.execute("""
+                    INSERT INTO project_knowledge
+                        (project_id, kind, title, content, source_task_id, source_commit, created_by, created_at)
+                    VALUES (17, 'PITFALL', 'Existing task reference', 'Migration fixture', 27, '9792136',
+                            'fixture', CURRENT_TIMESTAMP)
+                    """);
+            try (var result = statement.executeQuery("""
+                    SELECT k.status, k.revision, k.source_commit, t.title, e.payload
+                    FROM project_knowledge k
+                    JOIN task t ON t.id = k.source_task_id AND t.project_id = k.project_id
+                    JOIN acceptance_event e ON e.task_id = t.id AND e.project_id = t.project_id
+                    WHERE e.event_id = 'fixture-knowledge-upgrade'
+                    """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString("status")).isEqualTo("DRAFT");
+                assertThat(result.getLong("revision")).isEqualTo(1);
+                assertThat(result.getString("source_commit")).isEqualTo("9792136");
+                assertThat(result.getString("title")).isEqualTo("Existing task");
+                assertThat(result.getString("payload")).isEqualTo("{\"fixture\":true}");
+                assertThat(result.next()).isFalse();
+            }
+        }
+    }
+
     /**
      * #150：用真正的 file-backed H2 模擬從舊 repo 搬來的 V1 資料庫。測試刻意把
      * 路徑、專案名稱、任務描述與歷史紀錄都放入空白及非 ASCII 字元，並在每個中繼

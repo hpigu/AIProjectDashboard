@@ -386,7 +386,7 @@ async function checkArchivedClaimability(session) {
 
     await session.navigate(base + '&fixtureStatus=ACTIVE&taskClaimable=true');
     await waitFor('.task-card');
-    await session.eval('document.querySelector(".view-switch button:last-child").click()');
+    await session.eval('document.querySelector(".view-switch .dependencies-tab").click()');
     await waitFor('.dependency-node .claimable-badge');
 
     await session.navigate(base + '&fixtureStatus=ARCHIVED&fixtureSummaryStatus=ARCHIVED&delayGraph&view=dependencies');
@@ -401,7 +401,7 @@ async function checkArchivedClaimability(session) {
     })()`);
     await waitUntil(() => session.eval('window.archiveFixture.graphAborted && window.archiveFixture.graphRequests === 2'),
       '專案還原時應取消背景中的舊圖請求並重新載入');
-    await session.eval('document.querySelector(".view-switch button:last-child").click()');
+    await session.eval('document.querySelector(".view-switch .dependencies-tab").click()');
     await waitFor('.dependency-node .claimable-badge');
 
     await session.navigate(base + '&fixtureStatus=ACTIVE&fixtureSummaryStatus=ACTIVE&taskClaimable=true');
@@ -570,6 +570,8 @@ const liveUpdateFixture = `(() => {
   const task = { id: 1, title: 'Initial task', category: 'BACKEND', assignee: null, waitingFor: [] };
   const project = { id: 999, name: 'Live fixture', status: 'ACTIVE', total: 1, updatedAt: date,
     counts: { TODO: 1, IN_PROGRESS: 0, BLOCKED: 0, DONE: 0 } };
+  const entry = { id: 7, kind: 'PITFALL', title: 'Migration ordering', summary: '<b data-summary>Summary</b>', tags: ['migration'],
+    sourceTaskId: 1, sourceCommit: 'abc1234', createdBy: 'worker-a', createdAt: date, status: 'ACTIVE' };
   const state = window.liveUpdateFixture = { task, project, requests: [], description: 'Original description' };
   window.fetch = (input, options) => {
     const url = new URL(input, window.location.href);
@@ -578,10 +580,20 @@ const liveUpdateFixture = `(() => {
     if (url.pathname === '/api/projects') {
       const status = url.searchParams.get('status');
       body = [project, state.otherProject].filter(item => item && (status === 'ALL' || status === item.status));
+    } else if (url.pathname === '/api/projects/1000/board') {
+      body = { name: 'Second fixture', columns: { TODO: [], IN_PROGRESS: [], BLOCKED: [], DONE: [] } };
+    } else if (url.pathname === '/api/projects/1000/knowledge') {
+      body = [];
     } else if (url.pathname === '/api/projects/999/board') {
       body = { name: project.name, columns: { TODO: [task], IN_PROGRESS: [], BLOCKED: [], DONE: [] } };
     } else if (url.pathname === '/api/projects/999/dependencies') {
       body = { nodes: [{ ...task, status: 'TODO', claimable: true }], edges: [] };
+    } else if (url.pathname === '/api/projects/999/knowledge') {
+      if (state.knowledgeFailure) return Promise.resolve(new Response('unavailable', { status: 503 }));
+      if (state.knowledgeEmpty) return Promise.resolve(Response.json([]));
+      body = entry.title.toLowerCase().includes((url.searchParams.get('query') || '').toLowerCase()) ? [entry] : [];
+    } else if (url.pathname === '/api/projects/999/knowledge/7') {
+      body = { ...entry, content: '<b data-fixture="untrusted">Read the migration log</b>' };
     } else if (url.pathname === '/api/projects/999/tasks/1') {
       body = { ...task, status: 'TODO', description: state.description, history: [], prerequisites: [], downstreamTasks: [] };
     } else if (url.pathname.endsWith('/acceptance')) {
@@ -619,6 +631,66 @@ async function waitForBrowserState(session, expression, message) {
     await sleep(50);
   }
   throw new Error(message);
+}
+
+async function checkKnowledgeBrowser(session) {
+  await withLiveUpdateFixture(session, '?project=999', async () => {
+    const click = selector => session.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    const search = async query => {
+      await session.eval(`(() => {
+        const input = document.querySelector('.knowledge-view input');
+        input.value = ${JSON.stringify(query)};
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.form.requestSubmit();
+      })()`);
+    };
+    await waitForPage(session, 'document.querySelector(".knowledge-tab")');
+    if (await session.eval('window.liveUpdateFixture.requests.some(path => path.includes("/knowledge"))')) {
+      throw new Error('進入知識庫前就已讀取知識');
+    }
+    await click('.knowledge-tab');
+    await waitForPage(session, 'document.querySelector(".knowledge-toggle")?.textContent.includes("Migration ordering")');
+    if (!await session.eval('document.querySelector(".knowledge-summary")?.textContent === "<b data-summary>Summary</b>" && !document.querySelector(".knowledge-summary b")')) throw new Error('摘要未以純文字顯示');
+    if (await session.eval('window.liveUpdateFixture.requests.includes("/api/projects/999/knowledge/7")')) {
+      throw new Error('尚未展開就已取得全文');
+    }
+    await session.eval('window.liveUpdateFixture.knowledgeFailure = true');
+    await search('failure');
+    await waitForPage(session, 'document.querySelector(".knowledge-view [role=alert] button")');
+    await session.eval('window.liveUpdateFixture.knowledgeFailure = false; window.liveUpdateFixture.knowledgeEmpty = true');
+    await click('.knowledge-view [role=alert] button');
+    await waitForPage(session, 'document.querySelector(".knowledge-view .empty-state")?.textContent === window.__i18n.t("knowledge.noMatches")');
+    await session.eval('window.liveUpdateFixture.knowledgeEmpty = false');
+    await search('');
+    await waitForPage(session, 'document.querySelector(".knowledge-toggle")');
+    await search('unmatched');
+    await waitForPage(session, 'document.querySelector(".knowledge-view .empty-state")?.textContent === window.__i18n.t("knowledge.noMatches")');
+    await search('Migration');
+    await waitForPage(session, 'document.querySelector(".knowledge-toggle")');
+    await click('.knowledge-toggle');
+    await waitForPage(session, 'document.querySelector(".knowledge-content")?.textContent.includes("<b data-fixture")');
+    if (await session.eval('!!document.querySelector(".knowledge-content b")')) throw new Error('知識內容被當作 HTML 解析');
+    await click('.knowledge-source');
+    await waitForPage(session, 'document.querySelector(".detail-description")?.textContent === "Original description"');
+    await click('.detail-close');
+    await waitForPage(session, 'document.activeElement.matches(".knowledge-source")');
+    for (const locale of ['en', 'zh-TW']) {
+      await session.eval(`window.__i18n.setLocale(${JSON.stringify(locale)})`);
+      await waitForPage(session, 'document.querySelector(".knowledge-tab").textContent === window.__i18n.t("knowledge.title")');
+      if (await session.eval('document.querySelector(".knowledge-view").textContent.includes("⚠")')) throw new Error('知識庫缺少翻譯');
+      for (const width of [375, 768, 1440]) {
+        await session.setViewport(width, 900);
+        if (await session.eval('document.documentElement.scrollWidth > document.documentElement.clientWidth')) {
+          throw new Error(`知識庫在 ${locale} / ${width}px 發生水平溢出`);
+        }
+      }
+    }
+    await session.eval(`history.pushState({ projectId: 1000 }, '', '?project=1000&view=knowledge'); window.dispatchEvent(new PopStateEvent('popstate'))`);
+    await waitForPage(session, 'document.querySelector(".knowledge-view .empty-state")?.textContent === window.__i18n.t("knowledge.empty")');
+    if (await session.eval('!!document.querySelector(".knowledge-toggle")')) throw new Error('切換專案後仍顯示舊知識');
+    await session.navigate(baseUrl + '/index.html?project=999&view=knowledge');
+    await waitForPage(session, 'document.querySelector(".knowledge-tab[aria-pressed=true]") && document.querySelector(".knowledge-toggle")');
+  });
 }
 
 async function checkProjectListReconnect(session) {
@@ -712,6 +784,7 @@ async function main() {
   console.log(`目標: ${baseUrl}（CDP port ${cdpPort}）\n`);
   const session = await newCdpSession(cdpPort);
   try {
+    await check('知識庫搜尋、延遲載入全文、純文字顯示與來源任務', () => checkKnowledgeBrowser(session));
     await check('多 Worker 顯示、篩選與事件合併', () => checkMultipleWorkers(session));
     await check('SSE 中斷時定期更新，重連後重新同步', () => checkSseRecovery(session));
     await check('重連、封存與還原刷新專案清單', () => checkProjectListReconnect(session));
