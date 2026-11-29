@@ -24,7 +24,9 @@ public class TaskCompleteTools {
         this.taskCompleteService = taskCompleteService;
     }
 
-    @Tool(name = "complete_task", description = "正式結案，須通過版本化需求契約、受控執行證據、獨立核准與專案Git流程。verificationResults僅為開發代理自測聲明，不會提升為可信證據。需要認領token，commitRef須符合受測codeRef；未驗收請先report_implementation。")
+    @Tool(name = "complete_task", description = "正式結案須有版本化需求契約、受控執行證據及獨立核准。"
+            + "verificationResults 記錄開發代理的自測聲明。commitRef 須符合受測 codeRef，"
+            + "任務要求認領 token 時須提供。驗收前可用 report_implementation 回報實作與自測。")
     public String completeTask(
             @ToolParam(description = "任務 ID") Long taskId,
             @ToolParam(description = "認領該任務時取得的 claim token；任務要求 token 時才需要提供",

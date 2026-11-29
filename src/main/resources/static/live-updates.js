@@ -1,6 +1,6 @@
 window.startBoardLiveUpdates = function ({ onState, onEvent, onRefresh }) {
   const eventTypes = [
-    'project.created', 'project.status_changed', 'project.workflow_changed',
+    'project.created', 'project.status_changed',
     'tasks.created', 'task.updated', 'task.status_changed', 'task.acceptance_changed',
   ];
   const changes = new Map();

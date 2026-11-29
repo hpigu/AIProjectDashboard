@@ -18,7 +18,7 @@ import java.util.Set;
 @Order(Ordered.HIGHEST_PRECEDENCE + 30)
 public class ManagementAuthorizationFilter extends OncePerRequestFilter {
     private static final Set<String> MANAGEMENT = Set.of("create_project","create_tasks","reset_task_claim",
-            "update_task_details","set_task_dependencies","preview_archive_project","archive_project","restore_project","upsert_role","prepare_project_workflow");
+            "update_task_details","set_task_dependencies","preview_archive_project","archive_project","restore_project","upsert_role");
     private final String token;
     private dev.aiboard.acceptance.ManagementAuditService audit;
     @org.springframework.beans.factory.annotation.Autowired

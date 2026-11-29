@@ -27,7 +27,7 @@ class ManagementAuthorizationFilterTest {
     }
     String tool(String name) { return "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\""+name+"\",\"arguments\":{}}}"; }
     @Test void missingWrongAndWorkerTokensNeverGrantManagementRights() throws Exception {
-        for(String tool:new String[]{"create_project","create_tasks","reset_task_claim","update_task_details","set_task_dependencies","preview_archive_project","archive_project","restore_project","upsert_role","prepare_project_workflow"}) {
+        for(String tool:new String[]{"create_project","create_tasks","reset_task_claim","update_task_details","set_task_dependencies","preview_archive_project","archive_project","restore_project","upsert_role"}) {
             for(String token:new String[]{"", "Bearer wrong", "Bearer worker-claim-token"}) {
                 var result=call(ADMIN,token,tool(tool),"/mcp");
                 assertThat(result.reached()).isFalse(); assertThat(result.status()).isEqualTo(403);

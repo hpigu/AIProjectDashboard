@@ -1123,33 +1123,6 @@ body.drawer-open { overflow: hidden; }
 .detail-skeleton span:nth-child(5) { width: 70%; height: 90px; }
 
 
-/* ---- Git 流程 ---- */
-.workflow-panel {
-  grid-column: 2;
-  justify-self: end;
-  max-width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--inset);
-}
-.workflow-panel[open] { grid-column: 1 / -1; justify-self: stretch; }
-.workflow-panel summary { cursor: pointer; font-size: 13px; }
-.workflow-panel > summary {
-  min-height: 42px;
-  padding: 11px 13px;
-  line-height: 20px;
-}
-.workflow-state { margin-inline-start: 8px; color: var(--muted); font-size: 12px; }
-.workflow-body { padding: 12px 14px; border-top: 1px solid var(--line); }
-.workflow-panel p,
-.workflow-panel li { font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
-.workflow-details { margin-top: 12px; }
-.workflow-fields { display: grid; grid-template-columns: minmax(100px, 130px) minmax(0, 1fr); gap: 8px 16px; font-size: 13px; }
-.workflow-fields dt { color: var(--muted); }
-.workflow-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.workflow-prompt { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-.workflow-prompt code { flex: 1 1 240px; font-size: 12px; overflow-wrap: anywhere; }
-
 @media (max-width: 1080px) {
   .app-shell { width: calc(100% - 48px); }
   .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1189,10 +1162,6 @@ body.drawer-open { overflow: hidden; }
   }
   .view-switch button { padding-inline: 8px; gap: 5px; min-height: 44px; }
   .view-switch button span { display: none; }
-  .workflow-panel > summary { min-height: 44px; padding-inline: 8px; }
-  .workflow-panel:not([open]) .workflow-state { display: none; }
-  .workflow-fields { grid-template-columns: 1fr; gap: 4px; }
-  .workflow-fields dd { margin-bottom: 8px; }
   .mobile-lanes {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

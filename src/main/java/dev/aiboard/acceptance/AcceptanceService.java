@@ -10,8 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
@@ -24,9 +22,6 @@ public class AcceptanceService {
     private final dev.aiboard.project.ProjectService projects;
     private final AcceptanceAuthority authority;
     private final BoardEventPublisher events;
-    private dev.aiboard.workflow.ProjectWorkflowService workflows;
-    @org.springframework.beans.factory.annotation.Autowired
-    public void configureWorkflows(dev.aiboard.workflow.ProjectWorkflowService workflows) { this.workflows = workflows; }
     private final JsonMapper json = JsonMapper.builder().build();
     public AcceptanceService(JdbcTemplate db, TaskRepository tasks, dev.aiboard.project.ProjectService projects,
             @Value("${BOARD_ACCEPTANCE_AUTHORITIES:}") String config, BoardEventPublisher events) {
@@ -57,21 +52,14 @@ public class AcceptanceService {
         // Lock the same task row used by optimistic lifecycle writes; all evidence changes bump its version.
         require(event.path("projectId").asLong() == task.getProjectId(), "驗收專案不符");
         String kind = text(event, "kind");
-        require(Set.of("CONTRACT", "RUN", "REVIEW", "EXCEPTION", "INTEGRATION", "DISPATCH", "RELEASE", "PROJECT_POLICY").contains(kind), "未知驗收事件");
-        require(contains(key.path("projectIds"), task.getProjectId().toString()) && contains(key.path("permissions"), kind), "驗收身分沒有此專案／操作權限");
+        require(Set.of("CONTRACT", "RUN", "REVIEW", "EXCEPTION", "INTEGRATION", "DISPATCH", "RELEASE").contains(kind), "未知驗收事件");
+        authority.assertScope(key, task.getProjectId(), kind);
         var rows = rows(taskId);
         require(event.path("expectedRevision").asInt(-1) == rows.size(), "驗收紀錄已更新，請重新讀取");
         JsonNode body = event.path("body");
-        if (kind.equals("PROJECT_POLICY")) {
-            require(workflows == null || !workflows.hasRevisions(task.getProjectId()), "專案已使用流程規劃，請透過草稿與獨立核准更新");
-            validateGit(body.path("gitPolicy"));
-        }
-        else if (kind.equals("CONTRACT")) {
+        if (kind.equals("CONTRACT")) {
             validateContract(body, taskId);
             require(task.getAssignee() == null || body.path("implementationActor").asText().equals(task.getAssignee()), "契約原作者必須是目前認領者");
-            JsonNode policy = projectPolicy(task.getProjectId());
-            require(policy != null && policy.path("body").path("gitPolicy").equals(body.path("gitPolicy")), "尚無符合的專案 Git 設定");
-            require(workflowVersionMatches(task.getProjectId(), body), "專案流程版本不符，請採用目前已確認版本");
         }
         else if (!kind.equals("DISPATCH")) {
             var contract = latest(rows, "CONTRACT");
@@ -133,30 +121,47 @@ public class AcceptanceService {
             for (JsonNode id : c.path("requirementIds")) require(ids.contains(id.asText()), "案例參照不存在的需求");
         }
         if (b.path("browserApplicable").isBoolean() && !b.path("browserApplicable").asBoolean()) text(b, "browserExemptionReason");
-        validateGit(b.path("gitPolicy"));
-    }
-    private void validateGit(JsonNode git) {
-        for (String f : List.of("baseBranch", "integrationTarget", "reviewPolicy", "mergeAuthority", "pullRequestPolicy", "requiredChecks")) text(git,f);
-        require(Set.of("ACCEPTED", "INTEGRATED").contains(text(git,"doneWhen")), "Git 流程須明訂 DONE 時機");
+        require(!b.has("gitPolicy") && !b.has("workflowVersion"), "新驗收契約已移除專案 Git 流程欄位");
     }
     private JsonNode findCase(JsonNode b, String id) { for (JsonNode c : b.path("cases")) if (c.path("id").asText().equals(id)) return c; return null; }
     private List<JsonNode> rows(long taskId) { return db.query("SELECT payload,actor,created_at FROM acceptance_event WHERE task_id=? ORDER BY id", (rs,i) -> {
         var node=(tools.jackson.databind.node.ObjectNode)json.readTree(rs.getString(1)); node.put("_verifiedActor",rs.getString(2)); node.put("_receivedAt",rs.getString(3)); return (JsonNode)node;
     }, taskId); }
-    private JsonNode projectPolicy(long projectId) {
-        if (workflows != null) {
-            var effective = workflows.effective(projectId);
-            if (effective != null && effective.version() > 0)
-                return json.valueToTree(Map.of("body", Map.of("gitPolicy", effective.gitPolicy())));
+    // Preserve the completion decisions of already signed contracts using retired workflow data.
+    private void checkHistoricalContract(long projectId, JsonNode body, List<JsonNode> rows, String contractId, List<String> blockers) {
+        if (!body.has("gitPolicy")) return;
+
+        var confirmed = db.query("""
+                SELECT revision, proposal_json FROM project_workflow_revision
+                WHERE project_id=? AND state='CONFIRMED' ORDER BY revision DESC FETCH FIRST 1 ROW ONLY
+                """, (rs, index) -> new HistoricalWorkflow(rs.getLong("revision"),
+                json.readTree(rs.getString("proposal_json")).path("gitPolicy")), projectId);
+        if (confirmed.isEmpty()) {
+            var policies = db.query("""
+                    SELECT payload FROM acceptance_event WHERE project_id=? AND kind='PROJECT_POLICY'
+                    ORDER BY id DESC FETCH FIRST 1 ROW ONLY
+                    """, (rs, index) -> json.readTree(rs.getString("payload")).path("body").path("gitPolicy"), projectId);
+            if (policies.isEmpty() || !policies.getFirst().equals(body.path("gitPolicy"))) {
+                blockers.add("歷史契約的專案 Git 流程不符，請確認新契約");
+            }
+        } else {
+            var workflow = confirmed.getFirst();
+            if (!workflow.policy().equals(body.path("gitPolicy"))) {
+                blockers.add("歷史契約的專案 Git 流程不符，請確認新契約");
+            }
+            if (!body.path("workflowVersion").isIntegralNumber() || body.path("workflowVersion").asLong() != workflow.revision()) {
+                blockers.add("歷史契約的專案流程版本不符，請確認新契約");
+            }
         }
-        var values=db.query("SELECT payload FROM acceptance_event WHERE project_id=? AND kind='PROJECT_POLICY' ORDER BY id DESC FETCH FIRST 1 ROW ONLY", (rs,i)->json.readTree(rs.getString(1)),projectId);
-        return values.isEmpty()?null:values.getFirst();
+        if (body.path("gitPolicy").path("doneWhen").asText().equals("INTEGRATED")) {
+            var integration = latest(rows, "INTEGRATION");
+            if (integration == null || !integration.path("body").path("contractId").asText().equals(contractId)) {
+                blockers.add("尚未記錄核准整合");
+            }
+        }
     }
-    private boolean workflowVersionMatches(long projectId, JsonNode body) {
-        if (workflows == null) return true;
-        var policy = workflows.effective(projectId);
-        return policy == null || policy.version() == 0 || (body.path("workflowVersion").isIntegralNumber() && body.path("workflowVersion").asLong() == policy.version());
-    }
+    private record HistoricalWorkflow(long revision, JsonNode policy) {}
+
     private JsonNode latest(List<JsonNode> rows, String kind) { JsonNode found = null; for (JsonNode e: rows) if(e.path("kind").asText().equals(kind)) found=e; return found; }
     private String subject(List<JsonNode> rows) { return digest(rows.stream().filter(e -> Set.of("CONTRACT","RUN","EXCEPTION").contains(e.path("kind").asText())).map(e -> e.path("eventId").asText()).reduce("", (a,b)->a+b+"\n")); }
     @Transactional(readOnly=true)
@@ -168,9 +173,6 @@ public class AcceptanceService {
             if (!immutableCodeRef(b.path("codeRef").asText())) blockers.add("受測版本不是不可變識別，請重新確認契約");
             if (!b.path("taskDigest").asText().equals(taskDigest(taskId))) blockers.add("任務需求已變更，契約失效");
             var task = tasks.findById(taskId).orElseThrow();
-            JsonNode policy=projectPolicy(task.getProjectId());
-            if(policy==null || !policy.path("body").path("gitPolicy").equals(b.path("gitPolicy"))) blockers.add("專案 Git 流程已變更，請重新確認契約");
-            if(!workflowVersionMatches(task.getProjectId(), b)) blockers.add("專案流程版本已變更，請重新確認契約適用性");
             if(task.getAssignee()!=null && !task.getAssignee().equals(b.path("implementationActor").asText())) blockers.add("認領者與契約原作者不符，請重新確認");
             if (!b.path("questions").isEmpty()) blockers.add("有待人類決定的需求問題");
             for (JsonNode r:b.path("requirements")) {
@@ -198,9 +200,7 @@ public class AcceptanceService {
             }
             var review=latest(rows,"REVIEW");
             if(review==null || !review.path("body").path("contractId").asText().equals(cid) || !review.path("body").path("subjectDigest").asText().equals(subject(rows)) || !review.path("body").path("decision").asText().equals("APPROVED")) blockers.add("尚無涵蓋目前證據的獨立核准");
-            if(b.path("gitPolicy").path("doneWhen").asText().equals("INTEGRATED")) {
-                var integration=latest(rows,"INTEGRATION"); if(integration==null || !integration.path("body").path("contractId").asText().equals(cid)) blockers.add("尚未記錄核准整合");
-            }
+            checkHistoricalContract(task.getProjectId(), b, rows, cid, blockers);
         }
         return new Summary(rows.size(), taskDigest(taskId), subject(rows), blockers.isEmpty(), passed, blockers, rows);
     }

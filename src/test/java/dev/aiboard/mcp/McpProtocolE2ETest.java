@@ -63,7 +63,6 @@ class McpProtocolE2ETest {
             "archive_project", "block_task", "claim_next_task", "complete_task",
             "create_project", "create_tasks", "get_role", "list_roles", "list_tasks",
             "get_acceptance", "record_acceptance_event", "report_implementation",
-            "get_project_workflow", "prepare_project_workflow", "confirm_project_workflow",
             "preview_archive_project", "reset_task_claim", "restore_project",
             "set_task_dependencies", "update_task_details", "update_task_status", "upsert_role");
 
@@ -150,28 +149,36 @@ class McpProtocolE2ETest {
     }
 
     @Test
-    void projectWorkflowPlanningThroughMcpAcceptsPartialFieldsAndDisplaysInReadonlyApi() {
-        callTool("create_project", Map.of("name", "workflow wire fixture"));
-        var initial = readTree(callTool("get_project_workflow", Map.of("projectName", "workflow wire fixture"))
-                .path("content").get(0).path("text").asText());
-        assertThat(initial.path("status").asText()).isEqualTo("UNCONFIGURED");
-        var prepared = callTool("prepare_project_workflow", Map.of("projectName", "workflow wire fixture", "expectedRevision", 0,
-                "gitPolicy", Map.of("baseBranch", "work"), "sources", List.of(), "questions", List.of()));
-        assertThat(prepared.path("isError").asBoolean()).isFalse();
-        var summary = readTree(prepared.path("content").get(0).path("text").asText());
-        assertThat(summary.path("draft").path("missingFields").size()).isEqualTo(6);
-        var read = readTree(restTemplate.getForObject("http://localhost:" + port + "/api/projects/"
-                + initial.path("projectId").asLong() + "/workflow", String.class));
-        assertThat(read.path("revision").asLong()).isEqualTo(1);
-        assertThat(read.path("draft").path("gitPolicy").path("baseBranch").asText()).isEqualTo("work");
+    void completeTaskDescriptionListsCurrentAcceptanceRequirements() {
+        var tool = toolNamed(rpc("tools/list", Map.of()).path("tools"), "complete_task");
+        assertThat(tool.path("description").asText())
+                .contains("版本化需求契約", "受控執行證據", "獨立核准", "commitRef", "codeRef")
+                .doesNotContainPattern("(?i)專案\\s*git|git\\s*(?:流程|policy|workflow)");
+    }
+
+    @Test
+    void retiredProjectWorkflowToolsAndReadonlyRouteAreUnavailable() {
+        String projectName = "workflow removal fixture";
+        callTool("create_project", Map.of("name", projectName));
+        long projectId = projectId(projectName);
+        for (String tool : List.of("get_project_workflow", "prepare_project_workflow", "confirm_project_workflow")) {
+            var response = rpcRaw("tools/call", Map.of("name", tool, "arguments", Map.of()));
+            assertThat(response.has("error") || response.path("result").path("isError").asBoolean())
+                    .as("removed MCP tool %s", tool).isTrue();
+        }
+        var response = restTemplate.getForEntity("http://localhost:" + port + "/api/projects/" + projectId + "/workflow", String.class);
+        assertThat(response.getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND);
+    }
+
+    private long projectId(String projectName) {
+        return auditDb.queryForObject("SELECT id FROM project WHERE name=?", Long.class, projectName);
     }
 
     @Test
     void archivedProjectKeepsTaskGraphButDisablesClaimabilityUntilRestore() {
         String projectName = "archive graph fixture";
         assertThat(callTool("create_project", Map.of("name", projectName)).path("isError").asBoolean()).isFalse();
-        long projectId = readTree(textContent(callTool("get_project_workflow", Map.of("projectName", projectName))))
-                .path("projectId").asLong();
+        long projectId = projectId(projectName);
         var created = callTool("create_tasks", Map.of("projectId", projectId, "tasks", List.of(
                 Map.of("title", "First task", "category", "BACKEND", "description", "Ready",
                         "dependsOnIndexes", List.of(), "dependsOnTaskIds", List.of()),

@@ -33,7 +33,7 @@ public class AcceptanceServiceIntegrationTest {
         properties.add("BOARD_ACCEPTANCE_AUTHORITIES", () -> {
             var ids = LongStream.range(1, 10000).mapToObj(Long::toString).toList();
             return JSON.writeValueAsString(Map.of(
-                "owner", Map.of("secret", SECRET, "projectIds", ids, "permissions", List.of("CONTRACT", "EXCEPTION", "INTEGRATION", "PROJECT_POLICY")),
+                "owner", Map.of("secret", SECRET, "projectIds", ids, "permissions", List.of("CONTRACT", "EXCEPTION", "INTEGRATION", "DISPATCH")),
                 "ci", Map.of("secret", SECRET + "-ci", "projectIds", ids, "permissions", List.of("RUN"), "runnerProfiles", List.of("isolated-browser")),
                 "reviewer", Map.of("secret", SECRET + "-reviewer", "projectIds", ids, "permissions", List.of("REVIEW")),
                 "developer", Map.of("secret", SECRET + "-developer", "projectIds", ids, "permissions", List.of("RUN"), "runnerProfiles", List.of("isolated-browser")),
@@ -42,13 +42,11 @@ public class AcceptanceServiceIntegrationTest {
     }
     /** Test-only signed fixture: real journal API, isolated non-UI contract and independent signers. */
     public static void approveFixture(AcceptanceService service, Task task) throws Exception {
-        Map<String,Object> git=Map.of("baseBranch","work","integrationTarget","review","reviewPolicy","independent","mergeAuthority","human","pullRequestPolicy","manual","requiredChecks","fixture","doneWhen","ACCEPTED");
         String cid=UUID.randomUUID().toString();
         Map<String,Object> contract=new LinkedHashMap<>();
         contract.putAll(Map.of("sourceRef","fixture-spec","sourceVersion","v1","codeRef",REF,"taskDigest",service.taskDigest(task.getId()),"flowRef","fixture-flow","flowVersion","v1","implementationActor",task.getAssignee(),"requirements",List.of(Map.of("id","R1","state","CONFIRMED","acceptance","isolated prerequisite verified")),"questions",List.of(),"assumptions",List.of()));
         contract.put("cases",List.of(Map.of("id","C1","kind","API","scenario","NORMAL","requirementIds",List.of("R1"))));
-        contract.put("gitPolicy",git); contract.put("browserApplicable",false); contract.put("browserExemptionReason","fixture only tests non-UI prerequisite lifecycle");
-        recordFixture(service,task,"owner","PROJECT_POLICY",UUID.randomUUID().toString(),Map.of("gitPolicy",git));
+        contract.put("browserApplicable",false); contract.put("browserExemptionReason","fixture only tests non-UI prerequisite lifecycle");
         recordFixture(service,task,"owner","CONTRACT",cid,contract);
         Map<String,Object> run=new LinkedHashMap<>();
         run.putAll(Map.of("contractId",cid,"codeRef",REF,"caseId","C1","runId",UUID.randomUUID().toString(),"runnerProfile","isolated-browser","result","PASSED","artifactUri","ci://fixture","artifactSha256","b".repeat(64),"steps","isolated prerequisite check","actual","expected fixture observed")); run.put("environment","ISOLATED");
@@ -85,7 +83,6 @@ public class AcceptanceServiceIntegrationTest {
             "questions", List.of(), "assumptions", List.of()));
         contract.put("cases", List.of(Map.of("id", "C1", "kind", "BROWSER", "scenario", "NORMAL", "requirementIds", List.of("R1"))));
         contract.put("scenarioExemptions", Map.of("ERROR", "owner-approved ledger-only fixture", "BOUNDARY", "owner-approved ledger-only fixture", "PERMISSION", "owner-approved ledger-only fixture", "FAILURE", "owner-approved ledger-only fixture", "PERSISTENCE", "owner-approved ledger-only fixture", "DOWNSTREAM", "owner-approved ledger-only fixture"));
-        contract.put("gitPolicy", Map.of("baseBranch", "work", "integrationTarget", "review", "reviewPolicy", "independent", "mergeAuthority", "human", "pullRequestPolicy", "manual", "requiredChecks", "browser", "doneWhen", "ACCEPTED"));
     }
     String secret(String actor) { return actor.equals("ci") ? SECRET + "-ci" : actor.equals("reviewer") ? SECRET + "-reviewer" : actor.equals("developer") ? SECRET + "-developer" : actor.equals("outsider") ? SECRET + "-outsider" : SECRET; }
     String sign(String actor, String payload) throws Exception {
@@ -101,7 +98,6 @@ public class AcceptanceServiceIntegrationTest {
         return JSON.readTree(p).path("eventId").asText();
     }
     void contract() throws Exception {
-        record("owner", "PROJECT_POLICY", Map.of("gitPolicy", contract.get("gitPolicy")));
         contractId = record("owner", "CONTRACT", contract);
     }
     Map<String,Object> runBody(String result) {
@@ -124,6 +120,78 @@ public class AcceptanceServiceIntegrationTest {
         assertThatThrownBy(() -> acceptance.record("owner", wrong, sign("owner",wrong))).hasMessageContaining("專案不符");
         assertThat(acceptance.summary(taskId).revision()).isZero(); denied();
     }
+    @Test void rejectsNewPolicyEventsAndObsoleteContractFields() throws Exception {
+        assertThatThrownBy(() -> record("owner", "PROJECT_POLICY", Map.of("gitPolicy", legacyPolicy("ACCEPTED"))))
+                .hasMessageContaining("未知驗收事件");
+        contract.put("workflowVersion", 1);
+        assertThatThrownBy(this::contract).hasMessageContaining("已移除專案 Git 流程欄位");
+        contract.remove("workflowVersion");
+        contract.put("gitPolicy", legacyPolicy("ACCEPTED"));
+        assertThatThrownBy(this::contract).hasMessageContaining("已移除專案 Git 流程欄位");
+        assertThat(acceptance.summary(taskId).revision()).isZero();
+    }
+
+    @Test void historicalVersionedContractPreservesIntegrationRequirementAndPriorEvidence() throws Exception {
+        var policy = legacyPolicy("INTEGRATED");
+        String proposal = JSON.writeValueAsString(Map.of("gitPolicy", policy, "sources", List.of(), "questions", List.of()));
+        db.update("""
+                INSERT INTO project_workflow_revision(project_id,revision,state,base_revision,proposal_json,preview_digest,actor,approval_ref)
+                VALUES (?,2,'CONFIRMED',1,?,?, 'owner','fixture-approval')
+                """, projectId, proposal, "a".repeat(64));
+        contract.put("gitPolicy", policy);
+        contract.put("workflowVersion", 2);
+        contractId = importHistoricalEvent("CONTRACT", contract);
+        run("PASSED");
+        review();
+        denied();
+        assertThat(acceptance.summary(taskId).blockers()).containsExactly("尚未記錄核准整合");
+        var original = db.queryForList("SELECT payload FROM acceptance_event WHERE task_id=? ORDER BY id", String.class, taskId);
+        record("owner", "INTEGRATION", Map.of("contractId", contractId, "codeRef", REF, "ref", "fixture-integration"));
+        assertThat(acceptance.summary(taskId).canClose()).isTrue();
+        assertThat(db.queryForList("SELECT payload FROM acceptance_event WHERE task_id=? ORDER BY id", String.class, taskId))
+                .startsWith(original.toArray(String[]::new));
+        assertThat(db.queryForObject("SELECT proposal_json FROM project_workflow_revision WHERE project_id=?", String.class, projectId))
+                .isEqualTo(proposal);
+        complete();
+    }
+
+    @Test void staleHistoricalPolicyCannotUnlockDependentWork() throws Exception {
+        var policy = legacyPolicy("ACCEPTED");
+        importHistoricalEvent("PROJECT_POLICY", Map.of("gitPolicy", policy));
+        contract.put("gitPolicy", policy);
+        contractId = importHistoricalEvent("CONTRACT", contract);
+        run("PASSED");
+        review();
+        assertThat(acceptance.summary(taskId).canClose()).isTrue();
+
+        // The old server could supersede the policy after the original contract was signed.
+        String proposal = JSON.writeValueAsString(Map.of("gitPolicy", policy));
+        db.update("""
+                INSERT INTO project_workflow_revision(project_id,revision,state,base_revision,proposal_json,preview_digest,actor,approval_ref)
+                VALUES (?,1,'CONFIRMED',0,?,?, 'owner','fixture-approval')
+                """, projectId, proposal, "a".repeat(64));
+        assertThat(acceptance.summary(taskId).blockers()).anyMatch(message -> message.contains("版本不符"));
+        denied();
+        db.update("UPDATE task SET status='DONE' WHERE id=?", taskId);
+        tasks.createTasks(projectId, List.of(new TaskService.TaskInput("dependent", null, "BACKEND", List.of(), List.of(taskId))));
+        var downstream = tasks.claimNextTask(projects.getById(projectId).name(), "BACKEND", "downstream");
+        assertThat(downstream.claimed()).isFalse();
+        assertThat(downstream.blockedByDependency()).isTrue();
+    }
+
+    private Map<String, String> legacyPolicy(String doneWhen) {
+        return Map.of("baseBranch", "work", "integrationTarget", "review", "reviewPolicy", "independent",
+                "mergeAuthority", "human", "pullRequestPolicy", "manual", "requiredChecks", "browser", "doneWhen", doneWhen);
+    }
+
+    private String importHistoricalEvent(String kind, Map<String, Object> body) {
+        String saved = payload(kind, body, projectId);
+        String id = JSON.readTree(saved).path("eventId").asText();
+        db.update("INSERT INTO acceptance_event(event_id,project_id,task_id,actor,kind,payload) VALUES(?,?,?,?,?,?)",
+                id, projectId, taskId, "owner", kind, saved);
+        return id;
+    }
+
     @Test void missingCasesAreRejectedAndUncoveredRequirementBlocks() throws Exception {
         contract.put("cases", List.of());
         assertThatThrownBy(this::contract).hasMessageContaining("測試案例");
@@ -180,7 +248,8 @@ public class AcceptanceServiceIntegrationTest {
         denied();
     }
     @Test void signedReplayCannotAppendAndJournalReportsVerifiedIdentity() throws Exception {
-        String p=payload("PROJECT_POLICY", Map.of("gitPolicy",contract.get("gitPolicy")), projectId);
+        String p=payload("DISPATCH", Map.of("sessionId", "worker", "worktree", "fixture",
+                "branch", "fixture-branch", "baseRef", REF, "lastSeen", "fixture-time", "handoff", "fixture"), projectId);
         acceptance.record("owner",p,sign("owner",p));
         assertThatThrownBy(() -> acceptance.record("owner",p,sign("owner",p))).hasMessageContaining("紀錄已更新");
         var event=acceptance.summary(taskId).events().getFirst();
@@ -253,6 +322,6 @@ public class AcceptanceServiceIntegrationTest {
         contract(); run("PASSED"); review();
         assertThatThrownBy(() -> acceptance.assertCompletable(taskId,"b".repeat(40))).hasMessageContaining("受測版本不符");
         complete(); assertThat(repository.findById(taskId).orElseThrow().getStatus()).isEqualTo(TaskStatus.DONE);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM acceptance_event WHERE task_id=?", Long.class, taskId)).isEqualTo(4);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM acceptance_event WHERE task_id=?", Long.class, taskId)).isEqualTo(3);
     }
 }

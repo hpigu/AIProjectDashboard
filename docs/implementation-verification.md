@@ -31,7 +31,7 @@
 
 七種情境：正常新增、重複錯誤、格式邊界、reader 操作失敗、角色儲存／重新整理、editor 後續流程、禁止操作 403 且無額外副作用。額外證明自稱 PASSED、未決需求、缺證據、未授權 RUN、偽簽章、錯版本、FAILED、漏驗及缺獨立審查均不能完成。核准後再由真實看板 UI 檢查需求／案例摘要並輸出 PASSED。
 
-## 專案 Git 流程可操作驗證
+## 歷史驗證紀錄：專案 Git 流程
 
 已補齊規劃對話 skill、專案草稿／核准版本、owner 互動工具、唯讀網頁面板及後續 CONTRACT 的 workflowVersion 約束。空專案即可設定，不必先建立卡片；缺項／待決問題不可核准，草稿不覆蓋有效設定，新核准版本使舊契約重新確認適用性。
 
@@ -39,7 +39,7 @@
 - 真隔離 Java `:8093` ＋真 Chrome 完成 9 項操作紀錄：空專案入口、複製規劃指令、部分草稿／SSE、補齊、owner helper HTTP 往返、重新整理後七欄持久化／重用、修改不影響 active、未授權 403／唯讀 POST 405、讀取失敗重試。兩次 helper 核准各有紀錄；細項以 result.json 為準。
 - 證據：`/var/folders/zm/cfhkzrvx79g27ht131f3t4nm0000gn/T/board-workflow-browser-u2R83X/result.json`，同目錄包含桌機／手機截圖、程式與截圖 hash；served app SHA256 為 `1948261cd4238061b6836385b2f4bd12004743d7196157c660949c7f90c1a77b`。已人工檢視桌機有效設定與手機缺項畫面。
 - 畫面腳本透過固定 fixture IO **模擬人類輸入**，驗證協定與狀態，不構成真實人類核准。未部署／更新已安裝 plugin、未配置正式 owner 憑證或公司規則；首次正式使用仍需在獨立 owner 環境配置。
-- 重跑與操作方式見 [規劃對話與畫面驗證](project-git-workflow.md)及 [owner 核准工具](project-workflow-approval.md)。
+- 這段記錄對應功能移除前的版本。
 
 ## 適用範圍與待設定
 
@@ -51,6 +51,6 @@
 - Amazon Bedrock 模型、日誌、區域與保留設定未查核，也未改公司 AWS。
 - repo 角色指引已修改，既有資料庫角色沒有同步。沒有 commit、push、PR、部署或重啟正式服務；沒有操作正式埠號、資料庫、日誌或執行中的 jar。
 
-設定與取捨：[驗收協定](acceptance-protocol.md)、[管理授權](authorization-boundaries.md)、[Git／流程卡模板](project-workflow-template.md)、[備份還原](backup-recovery.md)。
+設定與取捨：[驗收協定](acceptance-protocol.md)、[管理授權](authorization-boundaries.md)、[流程卡模板](project-workflow-template.md)、[備份還原](backup-recovery.md)。
 
 安全設計參考：[GitHub artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)、[GitHub CLI attestation verification](https://cli.github.com/manual/gh_attestation_verify)。本實作沒有宣稱整合或驗證 GitHub attestation／公司 CI；它使用本文件列明的專案範圍 HMAC 接收邊界。

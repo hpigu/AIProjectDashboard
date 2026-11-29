@@ -4,8 +4,8 @@ export const PROTOCOLS = ['2025-03-26', '2025-06-18'];
 const json = (body, status = 200) => Response.json(body, { status });
 const failure = (id, code, message, status = 200) => json({ jsonrpc: '2.0', id, error: { code, message } }, status);
 // New tools stay paused unless explicitly classified as read-only.
-const managementTools = new Set(['prepare_project_workflow','create_project','create_tasks','reset_task_claim','update_task_details','set_task_dependencies','preview_archive_project','archive_project','restore_project','upsert_role']);
-const readOnlyTools = new Set(['get_project_workflow','get_acceptance', 'list_tasks', 'list_roles', 'get_role', 'preview_archive_project']);
+const managementTools = new Set(['create_project','create_tasks','reset_task_claim','update_task_details','set_task_dependencies','preview_archive_project','archive_project','restore_project','upsert_role']);
+const readOnlyTools = new Set(['get_acceptance', 'list_tasks', 'list_roles', 'get_role', 'preview_archive_project']);
 
 async function boundedBody(request) {
   const limit = 65536;
@@ -76,7 +76,7 @@ export async function handleMcp(request, service, { maintenance = false, managem
         break;
       }
       try {
-        const value = await service.execute(tool.name, args, { managementActor: managementAuthorized === true ? managementActor : undefined });
+        const value = await service.execute(tool.name, args);
         result = { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value ?? null) }] };
         if (value && typeof value === 'object' && !Array.isArray(value) && version === '2025-06-18') result.structuredContent = value;
       } catch (error) {

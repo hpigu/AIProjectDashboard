@@ -4,7 +4,6 @@ import { createHandler } from '../src/index.js';
 import { handleMcp } from '../src/mcp.js';
 const request = (name,args) => new Request('https://mcp.example.test/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
 const management = {
- prepare_project_workflow:{projectName:"project",expectedRevision:0},
  create_project:{name:'project'},create_tasks:{projectId:1,tasks:[{title:'task',description:'',category:'BACKEND',dependsOnIndexes:[],dependsOnTaskIds:[]}]},
  reset_task_claim:{taskId:1},update_task_details:{taskId:1,title:'edited',expectedVersion:1},set_task_dependencies:{taskId:1,prerequisiteTaskIds:[],expectedVersion:1},
  preview_archive_project:{projectName:'project'},archive_project:{projectName:'project',reason:'approved'},restore_project:{projectName:'project',reason:'approved'},upsert_role:{name:'qa',instructions:'approved'}
@@ -42,14 +41,4 @@ test('management audit records only authenticated identity and authorization att
  await handler(request('create_project',{name:'fixture'}),{BOARD_MODE:'mcp',MANAGEMENT_DEVICE_IDS:'["leader-device"]'});
  await handler(request('create_project',{name:'fixture'}),{BOARD_MODE:'mcp',MANAGEMENT_DEVICE_IDS:'[]'});
  assert.deepEqual(audit,[['leader-device','create_project',true],['unverified-caller','create_project',false]]);
-});
-
-test('workflow preparation receives authenticated transport principal, never an argument-supplied identity',async()=>{
- const captured=[];const service={auditManagement:async()=>{},execute:async(...args)=>{captured.push(args);return {ok:true};}};
- await handleMcp(request('prepare_project_workflow',{projectName:'p',expectedRevision:0}),service,{managementAuthorized:true,managementActor:'verified-leader'});
- assert.deepEqual(captured[0][2],{managementActor:'verified-leader'});
- const spoof=await(await handleMcp(request('prepare_project_workflow',{projectName:'p',expectedRevision:0,managementActor:'forged'}),service,{managementAuthorized:true,managementActor:'verified-leader'})).json();
- assert.equal(spoof.error.code,-32602);assert.equal(captured.length,1);
- const signed=await(await handleMcp(request('confirm_project_workflow',{actor:'owner',payload:'{}',signature:'0'.repeat(64)}),service)).json();
- assert.notEqual(signed.result.isError,true);assert.deepEqual(captured[1][2],{managementActor:undefined});
 });

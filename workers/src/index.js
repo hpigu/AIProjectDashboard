@@ -64,12 +64,11 @@ export function createHandler({ serviceFactory = env => new BoardService(env.DB,
           await service.latestEventId();
           response = Response.json({ status: 'UP' });
         } else {
-          const match = /^\/api\/projects\/([1-9]\d*)\/(board|dependencies|workflow|tasks\/([1-9]\d*)(\/(?:history|acceptance))?)$/.exec(path);
+          const match = /^\/api\/projects\/([1-9]\d*)\/(board|dependencies|tasks\/([1-9]\d*)(\/(?:history|acceptance))?)$/.exec(path);
           if (match) {
             const projectId = Number(match[1]), taskId = Number(match[3]);
             if (!Number.isSafeInteger(projectId) || (match[3] && !Number.isSafeInteger(taskId))) response = problem(400, 'invalid_id');
             else if (match[2] === 'board') response = Response.json(await service.getBoard(projectId));
-            else if (match[2] === 'workflow') response = Response.json(await service.getProjectWorkflow(projectId));
             else if (match[2] === 'dependencies') response = Response.json(await service.getDependencies(projectId));
             else if (match[4] === '/acceptance') response = Response.json(await service.getAcceptance(projectId, taskId));
             else if (match[4]) response = Response.json(await service.getHistory(projectId, taskId));

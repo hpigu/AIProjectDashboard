@@ -1,4 +1,3 @@
-import { workflowSummary, prepareWorkflow, confirmWorkflow } from './workflow.js';
 import { acceptanceSummary, recordAcceptance, assertCompletable, workBlockers } from './acceptance.js';
 /** Domain service for D1. No HTTP/MCP types or credentials cross this boundary.
  * Every writer fences all reads with a database revision. A failed CHECK in a
@@ -8,7 +7,6 @@ import { acceptanceSummary, recordAcceptance, assertCompletable, workBlockers } 
 const CATEGORIES = ["BACKEND", "FRONTEND", "TEST", "INFRA", "DOC", "OTHER"];
 const STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "DONE"];
 const ACTIONS = new Set([
-  "get_project_workflow", "prepare_project_workflow", "confirm_project_workflow",
   "record_acceptance_event",
   "get_acceptance",
   "create_project",
@@ -29,7 +27,7 @@ const ACTIONS = new Set([
   "list_roles",
   "upsert_role"
 ]);
-const READ_ACTIONS = new Set(["get_project_workflow", "get_acceptance", "list_tasks", "preview_archive_project", "get_role", "list_roles"]);
+const READ_ACTIONS = new Set(["get_acceptance", "list_tasks", "preview_archive_project", "get_role", "list_roles"]);
 class BoardError extends Error {
   constructor(message, status = 400, code = "INVALID_ARGUMENT") {
     super(message);
@@ -113,12 +111,11 @@ class BoardService {
   async auditManagement(actor, tool, authorized) {
     await this.stmt('INSERT INTO management_authorization_audit(actor,tool_name,decision) VALUES(?,?,?)',actor,tool,authorized ? 'AUTHORIZED_ATTEMPT' : 'DENIED').run();
   }
-  async execute(action, args = {}, trustedContext = {}) {
+  async execute(action, args = {}) {
     check(ACTIONS.has(action), "不支援的工具");
     check(args && typeof args === "object" && !Array.isArray(args), "arguments 必須是物件");
     /** Request-scoped context: a shared BoardService may have concurrent callers. */
     const context = new BoardService(this.db, this.env);
-    context.trustedActor = trustedContext.managementActor;
     if (!READ_ACTIONS.has(action)) context.revision = (await this.first("SELECT revision FROM board_revision WHERE id=1")).revision;
     return context[action](args);
   }
@@ -428,10 +425,6 @@ class BoardService {
     if (t.status === to) return { task: taskDto(t), from: t.status, to, changed: false };
     return this.transition(t, to, optional(a.note, "note"));
   }
-  async get_project_workflow(a) { return workflowSummary(this,await this.namedProject(a.projectName)); }
-  async prepare_project_workflow(a) { return prepareWorkflow(this,a); }
-  async confirm_project_workflow(a) { return confirmWorkflow(this,a); }
-  async getProjectWorkflow(projectId) { return workflowSummary(this,await this.project(projectId)); }
   async record_acceptance_event(a) {
     return recordAcceptance(this, a);
   }

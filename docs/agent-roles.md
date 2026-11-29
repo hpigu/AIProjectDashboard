@@ -1,6 +1,6 @@
 # 代理責任與派工
 
-[README](../README.md) · [流程卡與 Git policy 範例](project-workflow-template.md)
+[README](../README.md) · [流程卡模板](project-workflow-template.md)
 
 | 職責 | 工作與邊界 |
 |---|---|
@@ -22,7 +22,7 @@
 
 同專案同 category 的 claim 握手短暫序列化，由 worker 自行 claim；實際 id 不同則停止修改並重新對應。保留 CAS、重試、claim token 與相依保護。agent 結束或任務轉態就重新盤點補派，不等整批同步。失聯 claim 不自動釋放；保存可恢復紀錄，接手先確認原工作區與執行狀態，dirty 工作區保留。
 
-Git 流程依每個專案設定，不假設分支名稱或自動合併。未設定列出缺項等待決定；commit、push、PR／MR、外部寫入與部署依使用者授權。worker 完成實作、自測後保持 IN_PROGRESS、回報版本與證據；DONE 需要後端驗收閘門及專案整合要求通過，才解鎖相依。實作、驗收、整合、發布分開記錄。
+Git 操作依專案文件與使用者授權。開工或續作時，原 worker 認領後接續實作及自測，保持 IN_PROGRESS 並回報版本與證據。通過後端驗收閘門後才 DONE 並解鎖相依。獨立 QA 另開 TEST 卡，由該卡認領人執行。實作、驗收、整合、發布分開記錄。
 
 ## 驗收與摘要
 

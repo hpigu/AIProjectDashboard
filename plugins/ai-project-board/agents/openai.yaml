@@ -1,4 +1,4 @@
 interface:
   display_name: "AI Project Board"
-  short_description: "依需求驗收、平台 session 與專案 Git 流程協調代理"
-  default_prompt: "請為我明示的專案規劃 Git 流程，讀取既有規則並只詢問待決事項；若要認領任務，先確認已有核准設定。"
+  short_description: "依需求驗收、平台 session 與專案規則協調代理"
+  default_prompt: "請為我明示的專案派工，讓 worker 認領可執行任務、接續實作與自測。"

@@ -1,7 +1,6 @@
-import { effectiveWorkflowPolicy, hasWorkflow } from './workflow.js';
 /** Signed attestations only: never execute commands or fetch artifact URLs. */
 const encoder = new TextEncoder();
-const kinds = ['PROJECT_POLICY', 'CONTRACT', 'RUN', 'REVIEW', 'EXCEPTION', 'INTEGRATION', 'DISPATCH', 'RELEASE'];
+const kinds = ['CONTRACT', 'RUN', 'REVIEW', 'EXCEPTION', 'INTEGRATION', 'DISPATCH', 'RELEASE'];
 function require(ok, message) { if (!ok) { const e = new Error(message); e.name = 'BoardError'; e.status = 400; throw e; } }
 function text(o, k) { require(typeof o?.[k] === 'string' && o[k].trim(), `驗收欄位不可空白：${k}`); return o[k]; }
 export async function digest(s) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(s))), x => x.toString(16).padStart(2, '0')).join(''); }
@@ -9,11 +8,31 @@ const latest = (rows, kind) => rows.filter(e => e.kind === kind).at(-1);
 const taskDigest = t => digest(JSON.stringify([t.title,t.description ?? '',t.category]));
 const subject = rows => digest(rows.filter(e => ['CONTRACT','RUN','EXCEPTION'].includes(e.kind)).map(e => e.eventId + '\n').join(''));
 async function rows(s, taskId) { return (await s.all('SELECT payload,actor,created_at FROM acceptance_event WHERE task_id=? ORDER BY id', taskId)).map(r => ({ ...JSON.parse(r.payload), _verifiedActor: r.actor, _receivedAt: r.created_at })); }
-const canonical = v => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
-function validateGit(git) {
-  for (const f of ['baseBranch','integrationTarget','reviewPolicy','mergeAuthority','pullRequestPolicy','requiredChecks']) text(git,f);
-  require(['ACCEPTED','INTEGRATED'].includes(text(git,'doneWhen')), 'Git 流程須明訂 DONE 時機');
+const canonical = value => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
+
+async function checkHistoricalContract(s, projectId, contract, events, blockers) {
+  const { body, eventId } = contract;
+  if (!Object.hasOwn(body, 'gitPolicy')) return;
+
+  // Retired workflow data is read only for contracts already in the signed journal.
+  const confirmed = await s.first(
+    "SELECT revision,proposal_json FROM project_workflow_revision WHERE project_id=? AND state='CONFIRMED' ORDER BY revision DESC LIMIT 1",
+    projectId);
+  const legacy = confirmed ? null : await s.first(
+    "SELECT payload FROM acceptance_event WHERE project_id=? AND kind='PROJECT_POLICY' ORDER BY id DESC LIMIT 1", projectId);
+  const policy = confirmed ? JSON.parse(confirmed.proposal_json).gitPolicy : legacy && JSON.parse(legacy.payload).body.gitPolicy;
+  if (!policy || canonicalHistoricalPolicy(policy) !== canonical(body.gitPolicy)) {
+    blockers.push('歷史契約的專案 Git 流程不符，請確認新契約');
+  }
+  if (confirmed && body.workflowVersion !== confirmed.revision) {
+    blockers.push('歷史契約的專案流程版本不符，請確認新契約');
+  }
+  if (body.gitPolicy.doneWhen === 'INTEGRATED' && latest(events, 'INTEGRATION')?.body.contractId !== eventId) {
+    blockers.push('尚未記錄核准整合');
+  }
 }
+const historicalPolicyFields = ['baseBranch', 'integrationTarget', 'pullRequestPolicy', 'requiredChecks', 'reviewPolicy', 'mergeAuthority', 'doneWhen'];
+const canonicalHistoricalPolicy = value => canonical(Object.fromEntries(historicalPolicyFields.map(field => [field, value[field] ?? ''])));
 const immutableCodeRef = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64}|sha256:[a-f0-9]{64})$/.test(value);
 function validateContract(b, hash) {
   for (const f of ['sourceRef','sourceVersion','codeRef','taskDigest','flowRef','flowVersion','implementationActor']) text(b,f);
@@ -27,8 +46,7 @@ function validateContract(b, hash) {
   const cases = new Set();
   for (const c of b.cases) { require(!cases.has(text(c,'id')), '案例 ID 重複'); cases.add(c.id); text(c,'kind'); text(c,'scenario'); require(Array.isArray(c.requirementIds) && c.requirementIds.length && c.requirementIds.every(i => ids.has(i)), '案例須連結存在的需求'); }
   if (b.browserApplicable === false) text(b,'browserExemptionReason');
-  for (const f of ['baseBranch','integrationTarget','reviewPolicy','mergeAuthority','pullRequestPolicy','requiredChecks']) text(b.gitPolicy,f);
-  require(['ACCEPTED','INTEGRATED'].includes(text(b.gitPolicy,'doneWhen')), 'Git 流程須明訂 DONE 時機');
+  require(!Object.hasOwn(b, 'gitPolicy') && !Object.hasOwn(b, 'workflowVersion'), '新驗收契約已移除專案 Git 流程欄位');
 }
 export async function acceptanceSummary(s, taskId) {
   const task = await s.task(taskId), events = await rows(s, taskId), contract = latest(events,'CONTRACT');
@@ -37,9 +55,6 @@ export async function acceptanceSummary(s, taskId) {
   else {
     const b = contract.body, cid = contract.eventId;
     if (!immutableCodeRef(b.codeRef)) blockers.push('受測版本不是不可變識別，請重新確認契約');
-    const workflowPolicy = await effectiveWorkflowPolicy(s, task.project_id);
-    if (workflowPolicy?.version && b.workflowVersion !== workflowPolicy.version) blockers.push('專案 Git 流程版本已變更，請重新確認契約');
-    if (canonical(b.gitPolicy) !== canonical((await effectiveWorkflowPolicy(s, task.project_id))?.gitPolicy)) blockers.push('專案 Git 流程已變更，請重新確認契約');
     if (task.assignee != null && task.assignee !== b.implementationActor) blockers.push('認領者與契約原作者不符，請重新確認');
     if (b.taskDigest !== hash) blockers.push('任務需求已變更，契約失效');
     if (b.questions.length) blockers.push('有待人類決定的需求問題');
@@ -59,7 +74,7 @@ export async function acceptanceSummary(s, taskId) {
     if (!b.cases.some(c => c.kind === 'BROWSER') && !(b.browserApplicable === false && typeof b.browserExemptionReason === 'string' && b.browserExemptionReason.trim())) blockers.push('缺少真實瀏覽器流程案例（非 UI 專案須由需求負責人明訂適用性）');
     const review = latest(events,'REVIEW');
     if (!review || review.body.contractId !== cid || review.body.subjectDigest !== subjectDigest || review.body.decision !== 'APPROVED') blockers.push('尚無涵蓋目前證據的獨立核准');
-    if (b.gitPolicy.doneWhen === 'INTEGRATED' && latest(events,'INTEGRATION')?.body.contractId !== cid) blockers.push('尚未記錄核准整合');
+    await checkHistoricalContract(s, task.project_id, contract, events, blockers);
   }
   return { revision: events.length, taskDigest: hash, subjectDigest, canClose: !blockers.length, passedCases, blockers, events };
 }
@@ -73,12 +88,9 @@ export async function recordAcceptance(s, { actor, payload, signature }) {
   require(key.projectIds?.map(String).includes(String(t.project_id)) && key.permissions?.includes(e.kind), '驗收身分沒有此專案／操作權限');
   const events = await rows(s,t.id); require(e.expectedRevision === events.length, '驗收紀錄已更新，請重新讀取');
   const b = e.body;
-  if (e.kind === 'PROJECT_POLICY') { require(!await hasWorkflow(s,t.project_id), '專案已有版本化流程，請使用流程確認工具'); validateGit(b?.gitPolicy); }
-  else if (e.kind === 'CONTRACT') {
+  if (e.kind === 'CONTRACT') {
     validateContract(b, await taskDigest(t));
     require(t.assignee == null || b.implementationActor === t.assignee, "契約實作者與任務認領者不符");
-    const policy = await effectiveWorkflowPolicy(s,t.project_id);
-    require(policy && (!policy.version || b.workflowVersion === policy.version) && canonical(policy.gitPolicy) === canonical(b.gitPolicy), '必須先設定符合契約的專案 Git 流程');
   }
   else if (e.kind !== 'DISPATCH') {
     const contract = latest(events,'CONTRACT');
@@ -134,7 +146,7 @@ export async function verifyAcceptanceSignature(s, actor, payload, signature) {
     require(entry && typeof entry.secret === 'string' && entry.secret.length >= 32 && !secrets.has(entry.secret), '驗收金鑰必須至少 32 字元且各身分不可共用');
     secrets.add(entry.secret);
     require(Array.isArray(entry.permissions) && Array.isArray(entry.projectIds), '驗收身分須明列權限與專案');
-    if (entry.permissions.includes('RUN')) require(!['CONTRACT','REVIEW','EXCEPTION','PROJECT_POLICY'].some(p => entry.permissions.includes(p)), '執行器金鑰不得兼任需求核准、審查或例外核准');
+    if (entry.permissions.includes('RUN')) require(!['CONTRACT','REVIEW','EXCEPTION'].some(p => entry.permissions.includes(p)), '執行器金鑰不得兼任需求核准、審查或例外核准');
   }
   const key = config[actor]; require(key && typeof key.secret === 'string' && key.secret.length >= 32, '驗收身分未設定');
   require(typeof signature === 'string' && /^[a-f0-9]{64}$/.test(signature), '驗收簽章無效');

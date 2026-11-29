@@ -49,8 +49,7 @@ Open <http://127.0.0.1:8080> when the launcher reports readiness.
 Worker roles have no per-project or cross-project quotas. The leader schedules
 against the platform's actual session limit, dependencies, and file/resource
 conflicts. See [Agent roles](agent-roles.md) and the
-[project workflow template](project-workflow-template.md) for Git policy and
-trusted acceptance setup; installing plugins does not update online roles.
+[project workflow template](project-workflow-template.md) for trusted acceptance setup; installing plugins does not update online roles.
 
 Before creating your first project or task, [authorize a dedicated leader
 connection](#authorize-project-and-task-creation).
@@ -72,12 +71,10 @@ unless you explicitly pass `--force` or `-Force`.
 Use assets from one immutable release tag and verify them against that release's
 `ai-project-board-backend-V-SHA256SUMS.txt`.
 
-The source checkout includes management authorization and project Git workflow
-approval. The published [v3.2.1 release](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
+The source checkout includes management authorization and signed acceptance. The published [v3.2.1 release](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
 predates those features. Follow its [server installation instructions](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/docs/installation.md#L7-L103), then use the
 [v3.2.1 MCP-only connection](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/README.md#L175-L194)
-to create your first card. The current `main` plugin's `claim-tasks` workflow
-requires a server with project Git workflow support.
+to create your first card. Use the plugin version matching your server.
 
 ### Windows x64
 
@@ -249,10 +246,8 @@ Codex uses the variable's value as the bearer token. See the
 
 If a management call returns HTTP 403, check the server's configured token and
 the dedicated leader client's header. For Workers, grant management to a
-verified leader device using `MANAGEMENT_DEVICE_IDS`. Git workflow and
-acceptance signatures use credentials separate from management credentials. See the
-[authorization boundaries](authorization-boundaries.md) and
-[Git workflow setup](project-git-workflow.md).
+verified leader device using `MANAGEMENT_DEVICE_IDS`. Acceptance signatures use credentials separate from management credentials. See the
+[authorization boundaries](authorization-boundaries.md).
 
 ## Update the server
 

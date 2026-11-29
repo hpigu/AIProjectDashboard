@@ -28,7 +28,7 @@ public class DependencyGraphService {
     /**
      * Reads the complete graph with one task query and one project-scoped dependency query.
      * Claimability describes TODO tasks with all prerequisites done in an active project.
-     * The write path also checks the project's workflow and acceptance rules.
+     * The write path also checks the task's acceptance rules.
      */
     @Transactional(readOnly = true)
     public DependencyGraph getDependencyGraph(Long projectId) {
