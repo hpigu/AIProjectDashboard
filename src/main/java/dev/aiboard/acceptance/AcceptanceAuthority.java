@@ -14,7 +14,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 
-/** Shared verifier for project-policy approvals and task evidence. Never signs on behalf of an agent. */
+/** Verifier for task evidence. Never signs on behalf of an agent. */
 @Component
 public class AcceptanceAuthority {
     private final JsonNode authorities;
@@ -55,7 +55,7 @@ public class AcceptanceAuthority {
                     "驗收金鑰必須至少 32 字元且各身分不可共用");
             require(key.path("permissions").isArray() && key.path("projectIds").isArray(), "驗收身分須明列權限與專案");
             if (contains(key.path("permissions"), "RUN")) {
-                for (String permission : List.of("CONTRACT", "REVIEW", "EXCEPTION", "PROJECT_POLICY"))
+                for (String permission : List.of("CONTRACT", "REVIEW", "EXCEPTION"))
                     require(!contains(key.path("permissions"), permission), "執行器金鑰不得兼任需求核准、審查或例外核准");
             }
         }

@@ -77,16 +77,12 @@ jobs:
         with:
           node-version: '22'
 
-      - name: 以 Chrome 驗證前端與 Git 流程
+      - name: 以 Chrome 驗證前端
         env:
           BOARD_HOST: '127.0.0.1'
           BOARD_PORT: '8093'
           BOARD_DB_URL: 'jdbc:h2:mem:ci-browser;DB_CLOSE_DELAY=-1'
-          BOARD_MANAGEMENT_TOKEN: workflow-management-fixture-token-at-least-32
-          BOARD_ACCEPTANCE_AUTHORITIES: >-
-            {"workflow-owner":{"secret":"workflow-owner-fixture-credential-at-least-32","projectIds":[1],"permissions":["PROJECT_POLICY"],"runnerProfiles":[]}}
-          BOARD_WORKFLOW_FIXTURE_CONFIRM: isolated
-          BOARD_WORKFLOW_CDP_PORT: '9222'
+          BOARD_BROWSER_CDP_PORT: '9222'
         run: |
           CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
           TMPDIR="$RUNNER_TEMP/board-browser"
@@ -97,7 +93,7 @@ jobs:
           board_pid=$!
           trap 'kill "$board_pid" 2>/dev/null || true' EXIT
           "$CHROME_BIN" --headless=new --user-data-dir="$TMPDIR/frontend-chrome" \
-            --remote-debugging-port="$BOARD_WORKFLOW_CDP_PORT" --no-first-run about:blank > "$TMPDIR/chrome.log" 2>&1 &
+            --remote-debugging-port="$BOARD_BROWSER_CDP_PORT" --no-first-run about:blank > "$TMPDIR/chrome.log" 2>&1 &
           chrome_pid=$!
           trap 'kill "$chrome_pid" "$board_pid" 2>/dev/null || true' EXIT
 
@@ -105,9 +101,8 @@ jobs:
           curl --fail --silent --show-error --retry 60 --retry-delay 1 --retry-connrefused \
             --max-time 2 "$base_url/api/health" > /dev/null
           curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-connrefused \
-            --max-time 2 "http://127.0.0.1:$BOARD_WORKFLOW_CDP_PORT/json/version" > /dev/null
-          node scripts/frontend-regression/check.mjs --base-url "$base_url" --cdp-port "$BOARD_WORKFLOW_CDP_PORT"
-          node scripts/project-workflow-check/browser.mjs --base-url "$base_url"
+            --max-time 2 "http://127.0.0.1:$BOARD_BROWSER_CDP_PORT/json/version" > /dev/null
+          node scripts/frontend-regression/check.mjs --base-url "$base_url" --cdp-port "$BOARD_BROWSER_CDP_PORT"
 
       - name: 上傳失敗報告
         if: failure()
@@ -118,7 +113,6 @@ jobs:
             target/surefire-reports/
             ${{ runner.temp }}/board-browser/server.log
             ${{ runner.temp }}/board-browser/chrome.log
-            ${{ runner.temp }}/board-browser/board-workflow-browser-*/*.json
           retention-days: 7
 
   workers:
@@ -148,10 +142,9 @@ jobs:
       - name: 驗證 Web 與 MCP Workers 打包
         working-directory: workers
         run: npm run build:local
-      - name: 驗證核准工具、備份與排程模型
+      - name: 驗證備份與排程模型
         run: |
-          node --test scripts/project-workflow-check/*.test.mjs \
-            scripts/backup-check/*.test.mjs scripts/worker-scheduling-regression/*.test.js
+          node --test scripts/backup-check/*.test.mjs scripts/worker-scheduling-regression/*.test.js
 
   scripts:
     name: 啟動腳本靜態檢查

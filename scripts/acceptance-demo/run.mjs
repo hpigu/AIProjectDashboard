@@ -32,7 +32,7 @@ const adapter = {
 // Random per-run keys stay in this supervisor; never enter the page or tested app.
 const keys = Object.fromEntries(['owner','runner','reviewer'].map(a=>[a,randomBytes(32).toString('hex')]));
 const authorities = {
-  owner:{secret:keys.owner,projectIds:[1],permissions:['PROJECT_POLICY','CONTRACT','EXCEPTION','DISPATCH']},
+  owner:{secret:keys.owner,projectIds:[1],permissions:['CONTRACT','EXCEPTION','DISPATCH']},
   runner:{secret:keys.runner,projectIds:[1],permissions:['RUN'],runnerProfiles:['fixed-demo-v1']},
   reviewer:{secret:keys.reviewer,projectIds:[1],permissions:['REVIEW']}
 };
@@ -107,11 +107,9 @@ try {
     const a=await call('get_acceptance',{taskId});const event={eventId:`demo-${++n}`,projectId:1,taskId,expectedRevision:a.revision,kind,body,...overrides};const payload=JSON.stringify(event);
     return call('record_acceptance_event',{actor,payload,signature:createHmac('sha256',keys[actor]).update(payload).digest('hex')});
   }
-  const gitPolicy={baseBranch:'fixture-start',integrationTarget:'fixture-review',reviewPolicy:'independent reviewer',mergeAuthority:'human',pullRequestPolicy:'no merge in this demo',requiredChecks:'seven browser scenarios',doneWhen:'ACCEPTED'};
-  await sign('owner','PROJECT_POLICY',{gitPolicy});
   const a=await call('get_acceptance',{taskId});
   const scenarios=['NORMAL','ERROR','BOUNDARY','PERMISSION','FAILURE','PERSISTENCE','DOWNSTREAM'];
-  const contract={sourceRef:'docs/acceptance-demo-flow.md',sourceVersion,codeRef,taskDigest:a.taskDigest,flowRef:'docs/acceptance-demo-flow.md',flowVersion:sourceVersion,implementationActor:'developer',questions:[],assumptions:[],requirements:[{id:'R1',state:'CONFIRMED',acceptance:'新增與角色設定確實儲存，重新整理後仍正確；editor可新增紀錄且不可刪系統設定。'}],cases:scenarios.map(s=>({id:s,kind:'BROWSER',scenario:s,requirementIds:['R1']})),gitPolicy};
+  const contract={sourceRef:'docs/acceptance-demo-flow.md',sourceVersion,codeRef,taskDigest:a.taskDigest,flowRef:'docs/acceptance-demo-flow.md',flowVersion:sourceVersion,implementationActor:'developer',questions:[],assumptions:[],requirements:[{id:'R1',state:'CONFIRMED',acceptance:'新增與角色設定確實儲存，重新整理後仍正確；editor可新增紀錄且不可刪系統設定。'}],cases:scenarios.map(s=>({id:s,kind:'BROWSER',scenario:s,requirementIds:['R1']}))};
   await sign('owner','CONTRACT',{...contract,questions:['故意留未決業務問題']});await rejected('未決需求不能完成',complete);
   const accepted=await sign('owner','CONTRACT',contract);const contractId=accepted.events.filter(e=>e.kind==='CONTRACT').at(-1).eventId;
   await rejected('無證據不能完成',complete);

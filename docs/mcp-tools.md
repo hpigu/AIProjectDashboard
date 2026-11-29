@@ -19,20 +19,6 @@ next section; the leader handles planning and global queries.
 | `list_roles(projectName?)` | List generic roles, with project overrides replacing roles of the same name. |
 | `get_role(name, projectName?)` | Return the project override when present, otherwise the generic role. |
 
-## Project Git workflow
-
-Use the planning conversation once per project; reuse the approved configuration thereafter.
-The agent reads project rules, asks only unresolved decisions, saves a draft, and presents all seven fields and changes. A human owner approves through the isolated helper; the browser stays read-only.
-See [planning and approval](project-git-workflow.md).
-
-| Tool | Purpose |
-|---|---|
-| `get_project_workflow(projectName)` | Read active settings, draft, missing fields, questions, sources, differences, and approval metadata. Works without tasks. |
-| `prepare_project_workflow(projectName, expectedRevision, gitPolicy, sources, questions)` | Management-authorized draft preparation with optimistic revision checking; does not activate settings. |
-| `confirm_project_workflow(actor, payload, signature)` | Scoped PROJECT_POLICY owner approval of a complete, current draft and preview digest. A management credential cannot approve. |
-
-`GET /api/projects/{id}/workflow` provides the same read-only summary. Legacy policy events remain migration input and require reconfirmation.
-
 ## Worker lifecycle
 
 | Tool | Purpose |
@@ -53,7 +39,7 @@ See [planning and approval](project-git-workflow.md).
 These are separate from worker self-test declarations. Signers need independent
 keys and permissions; HMAC authenticates the configured signer, not the truth of
 its claims. See [acceptance protocol](acceptance-protocol.md) before configuring
-PROJECT_POLICY, CONTRACT, RUN, REVIEW, or exceptions.
+CONTRACT, RUN, REVIEW, or exceptions.
 
 ## Leader-only operations
 
@@ -117,9 +103,9 @@ All new completion operations, including legacy tasks, use `complete_task` and
 the signed acceptance gate. `update_task_status(..., DONE)` is disabled.
 Legacy DONE history is preserved as unverified history. Self-reported
 `verificationResults` do not substitute for signed RUN and independent REVIEW.
-A matching codeRef/commitRef and current project Git policy are required.
+The tested codeRef must match the completion commitRef.
 See [acceptance protocol](acceptance-protocol.md) for scoped signing authorities,
-PROJECT_POLICY, event schemas, exceptions, and compatibility.
+event schemas, exceptions, and compatibility.
 
 `block_task` accepts these reason types:
 
@@ -144,7 +130,7 @@ task logs, or user-facing instructions.
 
 ## Client boundary
 
-Management tools, including archive preview and workflow draft preparation, are denied by default. Java
+Management tools, including archive preview, are denied by default. Java
 requires a leader-only BOARD_MANAGEMENT_TOKEN Bearer credential (at least 32
 characters); Workers requires a verified deviceId listed in MANAGEMENT_DEVICE_IDS.
 Workers must not receive management credentials or acceptance signing keys.

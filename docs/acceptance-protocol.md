@@ -7,8 +7,8 @@
 - 角色及跨專案配額已移除；leader 依實際平台 session 上限、任務相依及檔案／資源衝突排程，槽位不足時補派。
 - 舊 DONE 保留歷史狀態，沒有新版契約與證據的紀錄顯示未驗證，不自動提升信任，也不自動改寫歷史狀態；沒有有效驗收的舊 DONE 不可解鎖新的下游認領。
 - 所有新的完成操作，包括舊任務，都必須走 `complete_task` 的新版閘門。`update_task_status(..., DONE)` 已取消；`require_evidence=false` 不再提供繞過路徑。
-- 舊 `verificationResults` 是開發代理的自測聲明，填 PASSED 不足以結案。完成需 `commitRef` 與契約 `codeRef` 完全一致、目前需求／Git 設定有效、必要案例執行或人類核准例外，以及獨立審查。
-- 未配置可信簽署者或專案 Git policy 時，保留實作與自測成果，任務仍未完成。這是阻擋未驗收結案的預設行為，不會自動授權部署、合併或更新角色。
+- 舊 `verificationResults` 是開發代理的自測聲明，填 PASSED 不足以結案。完成需 `commitRef` 與契約 `codeRef` 完全一致、目前需求仍有效、必要案例執行或人類核准例外，以及獨立審查。
+- 未配置可信簽署者時，保留實作與自測成果，任務仍未完成。這是阻擋未驗收結案的預設行為，不會自動授權部署、合併或更新角色。
 
 ## 信任與權限邊界
 
@@ -25,9 +25,9 @@ HMAC 證明封包由持有指定金鑰、且被設定授權的身分送出，並
 | `permissions` | 僅列必要事件種類；需求確認、RUN、REVIEW、例外及發布應分工 |
 | `runnerProfiles` | RUN 身分可使用的固定執行器 profile 名稱陣列；其他身分可為空 |
 
-建議需求負責人持有 PROJECT_POLICY／CONTRACT，隔離 CI 只持有 RUN，獨立驗收者只持有 REVIEW，人類例外核准者持有 EXCEPTION；INTEGRATION、RELEASE、DISPATCH 依專案責任分開授權。後端拒絕不同 actor 共用同一 secret；持有 RUN 的身分也不能兼有 CONTRACT、REVIEW、EXCEPTION 或 PROJECT_POLICY。開發與協調代理不能取得簽署金鑰。server 強制 RUN 身分不同於 implementationActor，REVIEW 身分不同於原作者、目前認領者及該契約的 RUN 身分；金鑰隔離與實際人員分工仍由部署者建立。
+建議需求負責人持有 CONTRACT，隔離 CI 只持有 RUN，獨立驗收者只持有 REVIEW，人類例外核准者持有 EXCEPTION；INTEGRATION、RELEASE、DISPATCH 依專案責任分開授權。後端拒絕不同 actor 共用同一 secret；持有 RUN 的身分也不能兼有 CONTRACT、REVIEW 或 EXCEPTION。開發與協調代理不能取得簽署金鑰。server 強制 RUN 身分不同於 implementationActor，REVIEW 身分不同於原作者、目前認領者及該契約的 RUN 身分；金鑰隔離與實際人員分工仍由部署者建立。
 
-一般 MCP 工具仍沒有通用 caller identity；事件簽章只保護此事件接收入口。管理工具（包含流程草稿）另以 Java leader 專用 Bearer 管理憑證／Workers 已核准裝置清單保護，見[管理授權](authorization-boundaries.md)；兩者不是公司 SSO，不能互相代用。本機 server 維持 localhost，不能因此將 `/mcp` 公開。
+一般 MCP 工具仍沒有通用 caller identity；事件簽章只保護此事件接收入口。管理工具另以 Java leader 專用 Bearer 管理憑證／Workers 已核准裝置清單保護，見[管理授權](authorization-boundaries.md)；兩者不是公司 SSO，不能互相代用。本機 server 維持 localhost，不能因此將 `/mcp` 公開。
 
 ## 寫入與讀取
 
@@ -39,8 +39,15 @@ HMAC 證明封包由持有指定金鑰、且被設定授權的身分送出，並
   "projectId": 123,
   "taskId": 456,
   "expectedRevision": 0,
-  "kind": "PROJECT_POLICY",
-  "body": { "gitPolicy": { "baseBranch": "<專案起始分支>", "integrationTarget": "<整合目標>", "reviewPolicy": "<獨立審查規則>", "mergeAuthority": "<合併權限>", "pullRequestPolicy": "<PR 或 MR 規則>", "requiredChecks": "<必要檢查>", "doneWhen": "INTEGRATED" } }
+  "kind": "DISPATCH",
+  "body": {
+    "sessionId": "worker-session",
+    "worktree": "task-worktree",
+    "branch": "task-branch",
+    "baseRef": "基準版本",
+    "lastSeen": "2026-11-28T00:00:00Z",
+    "handoff": "交接摘要"
+  }
 }
 ```
 
@@ -51,16 +58,19 @@ HMAC 證明封包由持有指定金鑰、且被設定授權的身分送出，並
 
 ## 事件順序與責任
 
-1. **專案 Git 流程**：新版使用 `get_project_workflow`、`prepare_project_workflow`、`confirm_project_workflow`，先保存專案草稿，再由具 `PROJECT_POLICY` 權限的 owner 核准特定版本；不需要先建任務。舊 **PROJECT_POLICY** 事件保留為 LEGACY 遷移依據，不能直接升級成新版已核准設定。有效版本是後續契約的依據。操作與相容性見[規劃對話](project-git-workflow.md)。公司流程尚未提供時等待確認，不猜分支或自動合併。
-2. **CONTRACT**：需求負責人確認 `sourceRef`、`sourceVersion`、`codeRef`、`taskDigest`、`flowRef`、`flowVersion`、`implementationActor`；並提供 `requirements`、`questions`、`assumptions`、`cases`、與目前有效專案流程完全一致的 `gitPolicy`。已使用新版流程時，`body.workflowVersion` 必須等於 `get_project_workflow` 的 `active.version`；核准新版本後，即使七欄相同，舊契約也需重新確認。尚未遷移的舊 PROJECT_POLICY 仍依既有相容規則處理。TODO 可預先指定 implementationActor；認領後須與實際 assignee 一致。需求每項含 `id/state/acceptance`，state 是 CONFIRMED、PENDING 或 ASSUMPTION；案例每項含 `id/kind/scenario/requirementIds`。建議 kind 使用 BROWSER、API 或 UNIT。questions、assumptions 即使為空也明列。
-3. **實作與自測**：開發代理使用 `report_implementation(taskId, claimToken?, summary, verificationResults, changedFiles?, commitRef?, expectedVersion?)` 保存變更、自測結果與受測版本。它需要認領權限，可在 IN_PROGRESS／BLOCKED 回報，維持原狀態、不解鎖相依、不要求驗收閘門通過。FAILED／NOT_RUN 必須附 detail，允許誠實保留失敗或未跑結果。這是實作聲明階段，不等於驗收。後續 `complete_task.verificationResults` 仍屬自測聲明。
-4. **RUN**：受控執行器提供 `contractId/codeRef/caseId/runId/result/artifactUri/artifactSha256/steps/actual/environment/runnerProfile`。result 使用 PASSED、FAILED 或 NOT_RUN；environment 必須 ISOLATED。須屬契約案例、版本相符、artifactSha256 為 64 字元小寫 SHA-256，且 runnerProfile 在該身分核准清單。每個案例以最新結果為準；後續重跑會取代前次核准例外的適用性。
-5. **EXCEPTION**：人類核准者提供 `contractId/codeRef/caseId/reason/approvalRef`，記錄免驗或不適用的理由與核准依據。開發代理不能自行核准略過。非 UI 專案可由需求負責人在 CONTRACT 明訂 `browserApplicable:false` 及非空白 `browserExemptionReason`；未明訂時需要真實 BROWSER 案例。
-6. **REVIEW**：不同於原作者及 RUN 執行者的獨立驗收者檢查目前所有證據，提供 `contractId/codeRef/subjectDigest/decision/reason`；decision 為 APPROVED 或 REJECTED。新增契約、執行或例外事件後，舊 digest 不再涵蓋最新證據，必須重新審查。QA 應從原始需求獨立探索，reviewer 檢查測試有效性、安全與漏驗，不能只接受開發提供的案例。
-7. **INTEGRATION／RELEASE**：各自提供 `contractId/codeRef/ref`。INTEGRATION 記錄核准的整合版本；RELEASE 是獨立發布紀錄，不是 DONE 的同義字，也不代表 server 已部署。實際 Git／發布操作仍遵守人類授權。
-8. **complete_task**：帶 claim token、summary、自測聲明與符合契約 codeRef 的 commitRef；必要驗收、獨立核准及 Git policy 閘門通過才 DONE，相依此時解鎖。`doneWhen=ACCEPTED` 以驗收為門檻；`INTEGRATED` 再要求整合事件。下游需整合程式才可開發時應使用 INTEGRATED。
+1. **CONTRACT**：需求負責人確認 `sourceRef`、`sourceVersion`、`codeRef`、`taskDigest`、`flowRef`、`flowVersion`、`implementationActor`；並提供 `requirements`、`questions`、`assumptions`、`cases`。TODO 可預先指定 implementationActor；認領後須與實際 assignee 一致。需求每項含 `id/state/acceptance`，state 是 CONFIRMED、PENDING 或 ASSUMPTION；案例每項含 `id/kind/scenario/requirementIds`。建議 kind 使用 BROWSER、API 或 UNIT。questions、assumptions 即使為空也明列。
+2. **實作與自測**：開發代理使用 `report_implementation(taskId, claimToken?, summary, verificationResults, changedFiles?, commitRef?, expectedVersion?)` 保存變更、自測結果與受測版本。它需要認領權限，可在 IN_PROGRESS／BLOCKED 回報，維持原狀態、不解鎖相依、不要求驗收閘門通過。FAILED／NOT_RUN 必須附 detail，允許誠實保留失敗或未跑結果。這是實作聲明階段，不等於驗收。後續 `complete_task.verificationResults` 仍屬自測聲明。
+3. **RUN**：受控執行器提供 `contractId/codeRef/caseId/runId/result/artifactUri/artifactSha256/steps/actual/environment/runnerProfile`。result 使用 PASSED、FAILED 或 NOT_RUN；environment 必須 ISOLATED。須屬契約案例、版本相符、artifactSha256 為 64 字元小寫 SHA-256，且 runnerProfile 在該身分核准清單。每個案例以最新結果為準；後續重跑會取代前次核准例外的適用性。
+4. **EXCEPTION**：人類核准者提供 `contractId/codeRef/caseId/reason/approvalRef`，記錄免驗或不適用的理由與核准依據。開發代理不能自行核准略過。非 UI 專案可由需求負責人在 CONTRACT 明訂 `browserApplicable:false` 及非空白 `browserExemptionReason`；未明訂時需要真實 BROWSER 案例。
+5. **REVIEW**：不同於原作者及 RUN 執行者的獨立驗收者檢查目前所有證據，提供 `contractId/codeRef/subjectDigest/decision/reason`；decision 為 APPROVED 或 REJECTED。新增契約、執行或例外事件後，舊 digest 不再涵蓋最新證據，必須重新審查。QA 應從原始需求獨立探索，reviewer 檢查測試有效性、安全與漏驗，不能只接受開發提供的案例。
+6. **INTEGRATION／RELEASE**：各自提供 `contractId/codeRef/ref`。INTEGRATION 記錄核准的整合版本；RELEASE 是獨立發布紀錄，不是 DONE 的同義字，也不代表 server 已部署。實際 Git／發布操作仍遵守人類授權。
+7. **complete_task**：帶 claim token、summary、自測聲明與符合契約 codeRef 的 commitRef；必要驗收、獨立核准通過才 DONE，相依此時解鎖。
 
-需求未確認、questions 未解、漏連案例、必要案例失敗／未跑、缺瀏覽器流程或核准免驗、缺獨立 review、任務內容或 Git policy 改變、版本不符，都不能結案。版本變更後以新 CONTRACT 重新確認受影響需求與證據，不能把舊證據直接套用到新程式。
+需求未確認、questions 未解、漏連案例、必要案例失敗／未跑、缺瀏覽器流程或核准免驗、缺獨立 review、任務內容改變、版本不符，都不能結案。版本變更後以新 CONTRACT 重新確認受影響需求與證據，不能把舊證據直接套用到新程式。
+
+## 歷史契約相容性
+
+既有專案流程版本、`PROJECT_POLICY` 事件及驗收事件原樣保留。含舊欄位的契約仍適用原有版本一致性及整合證據門檻，已符合條件的證據可以繼續使用。若歷史契約的流程內容或版本已失效，需求負責人須簽署新契約。新的 CONTRACT 使用目前的驗收欄位。
 
 ## 派工交接與摘要
 
@@ -68,4 +78,4 @@ DISPATCH 是可恢復的協調紀錄，body 明列 `sessionId/worktree/branch/ba
 
 看板摘要先顯示通過案例、未驗／失敗、待人類決定事項及能否結案的理由，詳細事件按需展開。免驗、簽章核准或測試通過均不代表所有需求已完全符合，也不代表公司環境或發布已驗證。
 
-延伸：[流程卡與 Git policy 模板](project-workflow-template.md) · [備份與隔離還原](backup-recovery.md) · [代理責任](agent-roles.md)
+延伸：[流程卡模板](project-workflow-template.md) · [備份與隔離還原](backup-recovery.md) · [代理責任](agent-roles.md)

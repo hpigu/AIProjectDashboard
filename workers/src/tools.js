@@ -5,11 +5,7 @@ const ids = { type: 'array', items: id };
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const task = object({ title: string, description: string, category: string, dependsOnIndexes: ids, dependsOnTaskIds: ids }, ['title', 'description', 'category', 'dependsOnIndexes', 'dependsOnTaskIds']);
 const verification = object({ name: string, result: { type: 'string', enum: ['PASSED', 'FAILED', 'NOT_RUN'] }, detail: string }, ['name', 'result', 'detail']);
-const workflowFields = Object.fromEntries(['baseBranch','integrationTarget','pullRequestPolicy','requiredChecks','reviewPolicy','mergeAuthority','doneWhen'].map(f => [f,string]));
 const specs = [
-  ['get_project_workflow', '取得專案 Git 流程有效設定、草稿、缺項與確認封包。', { projectName:string }, ['projectName']],
-  ['prepare_project_workflow', 'leader 整理版本化草稿；不猜缺項，不授權 Git 操作。', { projectName:string,expectedRevision:integer,gitPolicy:object(workflowFields),sources:{type:'array',maxItems:100,items:object({field:string,kind:{type:'string',enum:['PROJECT_RULE','USER_DECISION','SUGGESTION']},ref:string,version:string,detail:string},['field','kind'])},questions:{type:'array',maxItems:100,items:object({field:string,question:string},['field','question'])} }, ['projectName','expectedRevision']],
-  ['confirm_project_workflow', '人類確認精確草稿後由 PROJECT_POLICY 簽署者核准；管理憑證不足以核准。', {actor:string,payload:string,signature:string}, ['actor','payload','signature']],
   ['record_acceptance_event', '匯入受授權身分簽署的驗收事件；不執行任何指令。', { actor: string, payload: string, signature: string }, ['actor','payload','signature']],
   ['get_acceptance', '取得版本化驗收摘要、阻擋原因與證據。', { taskId: id }, ['taskId']],
   ['create_project', '建立專案；既有完整名稱會沿用。', { name: string, description: string }, ['name']],

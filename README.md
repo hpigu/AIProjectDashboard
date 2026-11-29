@@ -30,7 +30,7 @@ every project update live in one browser tab.
 - **Dependencies are enforced.** Blocked tasks are skipped until every prerequisite
   is done; independent work can continue.
 - **Completion is gated.** Versioned requirements, signed execution reports,
-  independent review, and project Git policy determine whether work can close.
+  and independent review determine whether work can close.
 - **Built for parallel sessions.** Claude Code and Codex can work on different
   projects and roles through the same board.
 - **Parallel roles without quotas.** The leader schedules across projects against
@@ -53,18 +53,13 @@ every project update live in one browser tab.
 This project is deliberately opinionated. It is a coordination layer for coding
 agents, not a general-purpose replacement for a human project-management suite.
 
-## Plan a project Git workflow
-
-Ask the agent to plan the Git workflow for your named project. It reads project rules, asks only unresolved decisions, saves a draft, and presents all seven settings and changes. A human owner approves using the isolated helper. The read-only project page shows active settings and drafts, even before tasks exist. Reuse approved settings for future work. See [planning and approval](docs/project-git-workflow.md).
-
 ## Acceptance upgrade
 
 All new completion operations, including legacy tasks, must pass the acceptance
 gate through `complete_task`; direct `update_task_status(..., DONE)` is removed.
 Existing DONE history stays intact but is unverified without current acceptance
-records and cannot unlock new downstream claims. Configure scoped signing identities and a PROJECT_POLICY before
-acceptance; a self-reported PASSED result cannot close a task. HMAC identifies a
-configured signer, not the truth of its claims: CI needs an isolated signing
+records and cannot unlock new downstream claims. Configure scoped signing identities
+before acceptance. Completion requires signed evidence and independent review. CI needs an isolated signing
 boundary that development agents and tested code cannot access. No authorities
 are enabled by default. See the [protocol and compatibility details](docs/acceptance-protocol.md).
 
@@ -176,7 +171,6 @@ document what happens when a checkout request is retried.
 ```
 
 Open the project in the browser and check that the task appears in **TODO**.
-Before using `claim-tasks`, [plan and approve the project's Git workflow](docs/project-git-workflow.md).
 Then, from the work repository, ask:
 
 ```text

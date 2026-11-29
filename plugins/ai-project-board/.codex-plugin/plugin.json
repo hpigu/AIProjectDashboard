@@ -27,7 +27,6 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Plan or update the Git workflow for my named project",
       "Claim tasks for my project",
       "Show the dependency-ready tasks on the board",
       "Create a project and break it into role-based tasks"

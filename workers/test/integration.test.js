@@ -1,4 +1,4 @@
-import { env as acceptanceEnv, attest, CODE_REF, signed, gitPolicy } from './acceptance-fixture.js';
+import { env as acceptanceEnv, attest, CODE_REF, signed, fixtureContract, legacyGitPolicy } from './acceptance-fixture.js';
 // Real local workerd + D1 emulation, with outbound networking disabled.
 // All credentials are generated in memory and never logged or saved.
 import test from 'node:test';
@@ -150,26 +150,68 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
         headers: { Authorization: 'Bearer ' + token, Origin: 'https://web.example.test' } })).status, 403);
     });
 
-    await t.test('project Git workflow planning, signed confirmation and reuse work through real MCP, D1 and read-only browser API', async () => {
+    await t.test('retired project workflow tools and read-only route are unavailable', async () => {
+      const project = domain(await first.callTool({
+        name: 'create_project', arguments: { name: 'Workflow removal fixture' }
+      })).project;
+      const tools = (await first.listTools()).tools.map(tool => tool.name);
+      for (const name of ['get_project_workflow', 'prepare_project_workflow', 'confirm_project_workflow']) {
+        assert.ok(!tools.includes(name));
+        await assert.rejects(first.callTool({ name, arguments: {} }), /Unknown tool/);
+      }
+      assert.equal((await browser(`/api/projects/${project.id}/workflow`)).status, 404);
+    });
+
+    await t.test('historical D1 contract bytes and completion conditions survive workflow removal', async () => {
       const call = async (name, args) => domain(await first.callTool({ name, arguments: args }));
-      const project = (await call('create_project', { name:'Workflow planning integration' })).project;
-      let workflow = await call('get_project_workflow', { projectName:project.name });
-      assert.equal(workflow.status,'UNCONFIGURED');
-      workflow = await call('prepare_project_workflow',{ projectName:project.name,expectedRevision:0,gitPolicy:{baseBranch:'fixture/base'},sources:[{field:'baseBranch',kind:'PROJECT_RULE',ref:'AGENTS.md',version:'fixture-v1'}],questions:[{field:'integrationTarget',question:'整合目標？'}] });
-      assert.equal(workflow.draft.readyForConfirmation,false);
-      const invalid = await first.callTool({name:'confirm_project_workflow',arguments:signed('fixture-owner',{kind:'CONFIRM_PROJECT_WORKFLOW',projectId:project.id,draftId:workflow.draft.version,expectedRevision:workflow.revision,previewDigest:workflow.draft.previewDigest,approved:true,approvalRef:'explicit-owner-confirmation'})});
-      assert.equal(invalid.isError,true);
-      workflow = await call('prepare_project_workflow',{projectName:project.name,expectedRevision:workflow.revision,gitPolicy,questions:[]});
-      const ownerApproval = signed('fixture-owner',{...workflow.approvalPayload,approvalRef:'fixture://human-confirmation'});
-      workflow = await call('confirm_project_workflow',ownerApproval);
-      assert.equal(workflow.status,'CONFIRMED');assert.equal(workflow.active.version,3);
-      const response = await browser(`/api/projects/${project.id}/workflow`);
-      assert.equal(response.status,200);
-      assert.deepEqual((await response.json()).active.gitPolicy,gitPolicy);
-      assert.equal((await call('get_project_workflow',{projectName:project.name})).active.version,3);
-      assert.equal((await first.callTool({name:'confirm_project_workflow',arguments:ownerApproval})).isError,true);
-      const webWrite=await web.fetch(`https://web.example.test/api/projects/${project.id}/workflow`,{method:'POST',headers:{'Cf-Access-Jwt-Assertion':assertion()},body:'{}'});
-      assert.equal(webWrite.status,403);
+      const project = (await call('create_project', { name: 'Historical acceptance fixture' })).project;
+      const [upstream] = await call('create_tasks', { projectId: project.id, tasks: [
+        { title: 'historical upstream', description: '', category: 'BACKEND', dependsOnIndexes: [], dependsOnTaskIds: [] },
+        { title: 'dependent', description: '', category: 'BACKEND', dependsOnIndexes: [1], dependsOnTaskIds: [] },
+      ] });
+      const claimArgs = { projectName: project.name, category: 'BACKEND', assignee: 'historical-worker' };
+      const owned = await call('claim_next_task', claimArgs);
+      const taskId = upstream.id;
+      assert.equal(owned.task.id, taskId);
+      const summary = () => call('get_acceptance', { taskId });
+      const proposal = JSON.stringify({ gitPolicy: legacyGitPolicy, sources: [], questions: [] });
+      const insertWorkflow = revision => db.prepare(`INSERT INTO project_workflow_revision
+        (project_id,revision,state,base_revision,proposal_json,preview_digest,actor,approval_ref)
+        VALUES (?,?,'CONFIRMED',?,?,?,'fixture-owner','approval-reference')`).bind(project.id, revision, revision - 1, proposal, 'a'.repeat(64)).run();
+
+      // Restore records written by the old server before calling the new application's ordinary API.
+      await insertWorkflow(2);
+      const contractId = 'historical-workflow-contract';
+      const contract = signed('fixture-owner', { eventId: contractId, projectId: project.id, taskId,
+        expectedRevision: 0, kind: 'CONTRACT', body: {
+          ...fixtureContract(owned.task, await summary()), gitPolicy: legacyGitPolicy, workflowVersion: 2,
+        } });
+      await db.prepare(`INSERT INTO acceptance_event(event_id,project_id,task_id,actor,kind,payload)
+        VALUES (?,?,?,?,'CONTRACT',?)`).bind(contractId, project.id, taskId, contract.actor, contract.payload).run();
+      const evidence = { contractId, codeRef: CODE_REF };
+      const send = async (actor, kind, body) => {
+        const expectedRevision = (await summary()).revision;
+        return call('record_acceptance_event', signed(actor, { eventId: `historical-${kind}`,
+          projectId: project.id, taskId, expectedRevision, kind, body }));
+      };
+      await send('fixture-runner', 'RUN', { ...evidence, caseId: 'C1', runId: 'historical-run',
+        runnerProfile: 'isolated-browser', result: 'PASSED', artifactUri: 'fixture://historical-run',
+        artifactSha256: 'b'.repeat(64), steps: 'refresh', actual: 'persisted', environment: 'ISOLATED' });
+      const reviewed = await send('fixture-reviewer', 'REVIEW', { ...evidence,
+        subjectDigest: (await summary()).subjectDigest, decision: 'APPROVED', reason: 'Historical proof remains valid' });
+      assert.deepEqual(reviewed.blockers, ['尚未記錄核准整合']);
+      assert.equal((await send('fixture-owner', 'INTEGRATION', { ...evidence, ref: 'historical-integration' })).canClose, true);
+      await call('complete_task', { taskId, claimToken: owned.claimToken, summary: 'historical task verified',
+        commitRef: CODE_REF, verificationResults: [{ name: 'historical fixture', result: 'PASSED', detail: 'observed' }] });
+
+      // A later policy revision could have invalidated the completed contract before the upgrade.
+      await insertWorkflow(3);
+      const stale = await summary();
+      assert.equal(stale.canClose, false);
+      assert.ok(stale.blockers.some(reason => reason.includes('版本不符')));
+      assert.equal((await call('claim_next_task', claimArgs)).claimed, false);
+      const original = await db.prepare('SELECT payload FROM acceptance_event WHERE event_id=?').bind(contractId).first();
+      assert.equal(original.payload, contract.payload);
     });
 
     let projectId;
@@ -372,18 +414,20 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
 
     await t.test('runtime restart retains tasks, history, evidence and dependencies', async () => {
       const snapshot = await db.prepare('SELECT id,status,assignee,claim_token_hash FROM task ORDER BY id').all();
+      const historical = await db.prepare("SELECT payload FROM acceptance_event WHERE event_id='historical-workflow-contract'").first();
       for (const client of clients) await client.close();
       clients.length = 0;
       await mf.dispose();
       ({ web, machine, db } = await start());
       const restored = await db.prepare('SELECT id,status,assignee,claim_token_hash FROM task ORDER BY id').all();
       assert.deepEqual(restored.results, snapshot.results);
-      assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM task_dependency').first()).n, 1);
+      assert.deepEqual(await db.prepare("SELECT payload FROM acceptance_event WHERE event_id='historical-workflow-contract'").first(), historical);
+      assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM task_dependency WHERE task_id IN (SELECT id FROM task WHERE project_id=?)').bind(projectId).first()).n, 1);
       assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM task_completion_evidence WHERE task_id=?').bind(claimedTask).first()).n, 1);
       const client = await connect();
       domain(await client.callTool({ name: 'claim_next_task', arguments: {
         projectName: 'Workers integration', category: 'BACKEND', assignee: 'after-restart'
       } }));
-      assert.equal((await db.prepare("SELECT status FROM task WHERE title='dependent'").first()).status, 'IN_PROGRESS');
+      assert.equal((await db.prepare("SELECT status FROM task WHERE title='dependent' AND project_id=?").bind(projectId).first()).status, 'IN_PROGRESS');
     });
   });

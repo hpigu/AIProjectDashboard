@@ -406,79 +406,8 @@ const LevelOne = {
   },
 };
 
-const ProjectWorkflow = {
-  props: ['projectId', 'projectName'],
-  data() { return { workflow: null, loading: false, error: null, controller: null, copyState: '' }; },
-  computed: {
-    fields() { return ['baseBranch', 'integrationTarget', 'pullRequestPolicy', 'requiredChecks', 'reviewPolicy', 'mergeAuthority', 'doneWhen']; },
-    prompt() { return this.workflow?.planningPrompt || this.t('workflow.prompt', { name: this.projectName || this.projectId }); },
-  },
-  created() {
-    this.load();
-    this.unsubscribe = window.__boardBus.on('board.refresh', changes => {
-      if (changes === null || changes.some(({ type, payload }) =>
-        type === 'project.workflow_changed' && payload.projectId === this.projectId)) this.load();
-    });
-  },
-  beforeUnmount() { this.controller?.abort(); this.unsubscribe?.(); },
-  watch: { projectId() { this.workflow = null; this.copyState = ''; this.load(); } },
-  methods: {
-    async load() {
-      this.controller?.abort();
-      const controller = new AbortController();
-      this.controller = controller; this.loading = true; this.error = null;
-      try { this.workflow = await fetchJson(`/api/projects/${this.projectId}/workflow`, { signal: controller.signal }); }
-      catch (e) { if (e.name !== 'AbortError') this.error = e.message; }
-      finally { if (this.controller === controller) this.loading = false; }
-    },
-    workflowText(...parts) { const key = ['workflow', ...parts].join('.'); return this.t(key); },
-    value(value) { return value == null || value === '' ? this.t('workflow.missing') : (typeof value === 'object' ? JSON.stringify(value) : value); },
-    async copyPrompt() {
-      try { await navigator.clipboard.writeText(this.prompt); this.copyState = 'copied'; }
-      catch (_) { this.copyState = 'copyFailed'; }
-    },
-  },
-  template: `
-    <details class="workflow-panel">
-      <summary class="workflow-heading">
-        <span>{{ t('workflow.title') }}</span>
-        <span v-if="workflow" class="workflow-state">{{ workflowText('status', workflow.status) }}</span>
-      </summary>
-      <div class="workflow-body">
-        <button type="button" class="filter-clear" @click="load" :disabled="loading">{{ t('workflow.refresh') }}</button>
-        <p v-if="loading" role="status">{{ t('workflow.loading') }}</p>
-        <p v-if="error" role="alert">{{ t('workflow.loadError') }} {{ error }} <button type="button" @click="load">{{ t('workflow.retry') }}</button></p>
-        <template v-if="workflow && !error">
-          <p v-if="!workflow.active">{{ workflow.status === 'LEGACY' ? t('workflow.legacy') : t('workflow.notConfigured') }}</p>
-          <details v-if="workflow.active" class="workflow-details" open>
-            <summary>{{ t('workflow.active') }} · {{ workflow.active.version }}</summary>
-            <dl class="workflow-fields"><template v-for="field in fields" :key="field"><dt>{{ workflowText('fields', field) }}</dt><dd>{{ value(workflow.active.gitPolicy[field]) }}</dd></template></dl>
-            <p>{{ t('workflow.approved') }}：{{ workflow.active.confirmedBy }} · {{ workflow.active.confirmedAt }}</p>
-            <p>{{ t('workflow.approvalRef') }}：{{ workflow.active.approvalRef }}</p>
-            <details><summary>{{ t('workflow.sources') }}</summary><ul><li v-for="(source, i) in workflow.active.sources" :key="i">{{ workflowText('fields', source.field) }} · {{ workflowText('sourceKind', source.kind) }} · {{ source.ref }} · {{ source.version }} — {{ source.detail }}</li></ul></details>
-          </details>
-          <details v-if="workflow.draft" class="workflow-details" open>
-            <summary>{{ t('workflow.draft') }} · {{ workflow.draft.version }}</summary>
-            <p>{{ workflow.draft.readyForConfirmation ? t('workflow.ready') : t('workflow.incomplete') }}</p>
-            <p v-if="workflow.active">{{ t('workflow.draftKeepsActive') }}</p>
-            <dl class="workflow-fields"><template v-for="field in fields" :key="field"><dt>{{ workflowText('fields', field) }}</dt><dd>{{ value(workflow.draft.gitPolicy[field]) }}</dd></template></dl>
-            <p v-if="workflow.draft.missingFields.length">{{ t('workflow.missingFields') }}：{{ workflow.draft.missingFields.map(field => workflowText('fields', field)).join('、') }}</p>
-            <ul v-if="workflow.draft.questions.length"><li v-for="(question, i) in workflow.draft.questions" :key="i">{{ workflowText('fields', question.field) }}：{{ question.question }}</li></ul>
-            <details v-if="workflow.draft.changes.length"><summary>{{ t('workflow.changes') }}</summary><ul><li v-for="change in workflow.draft.changes" :key="change.field">{{ workflowText('fields', change.field) }}：{{ value(change.before) }} → {{ value(change.after) }}</li></ul></details>
-            <details><summary>{{ t('workflow.sources') }}</summary><ul><li v-for="(source, i) in workflow.draft.sources" :key="i">{{ workflowText('fields', source.field) }} · {{ workflowText('sourceKind', source.kind) }} · {{ source.ref }} · {{ source.version }} — {{ source.detail }}</li></ul></details>
-          </details>
-          <details v-if="workflow.legacy"><summary>{{ t('workflow.legacyTitle') }}</summary><dl class="workflow-fields"><template v-for="field in fields" :key="field"><dt>{{ workflowText('fields', field) }}</dt><dd>{{ value(workflow.legacy.gitPolicy[field]) }}</dd></template></dl></details>
-        </template>
-        <p>{{ t('workflow.dialogHelp') }}</p>
-        <div class="workflow-prompt"><code>{{ prompt }}</code><button type="button" class="back-btn" @click="copyPrompt">{{ t('workflow.copy') }}</button></div>
-        <p v-if="copyState" role="status">{{ workflowText(copyState) }}</p>
-      </div>
-    </details>
-  `,
-};
-
 const LevelTwo = {
-  components: { ProjectWorkflow, StatusBar },
+  components: { StatusBar },
   props: ['projectId', 'projects', 'projectSummary'],
   emits: ['back', 'jump'],
   data() {
@@ -1029,8 +958,8 @@ const LevelTwo = {
           <span class="board-progress">{{ doneCount }}/{{ totalCount }}</span>
         </div>
       </div>
-      <div v-if="board || error" class="board-actions">
-        <div v-if="board && totalCount" class="view-switch" role="group" :aria-label="t('levelTwo.viewSwitchLabel')">
+      <div v-if="board && totalCount" class="board-actions">
+        <div class="view-switch" role="group" :aria-label="t('levelTwo.viewSwitchLabel')">
           <button type="button" :aria-pressed="viewMode === 'kanban'" :class="{ selected: viewMode === 'kanban' }" @click="setViewMode('kanban')">
             <span class="kanban-icon" aria-hidden="true"></span>{{ t('levelTwo.viewKanban') }}
           </button>
@@ -1038,7 +967,6 @@ const LevelTwo = {
             <span class="dependencies-icon" aria-hidden="true"></span>{{ t('levelTwo.viewDependencies') }}
           </button>
         </div>
-        <project-workflow :project-id="projectId" :project-name="board?.name || projectSummary?.name"></project-workflow>
       </div>
       <div v-if="error" class="empty-state" role="alert">
         {{ error }} <button type="button" class="filter-clear" @click="loadBoard">{{ t('levelTwo.reload') }}</button>

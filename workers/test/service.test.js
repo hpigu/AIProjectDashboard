@@ -1,4 +1,4 @@
-import { env, attest, authorities, signed, gitPolicy, CODE_REF } from './acceptance-fixture.js';
+import { env, attest, authorities, signed, fixtureContract, legacyGitPolicy, CODE_REF } from './acceptance-fixture.js';
 /** Real SQLite engine compatibility tests; not a substitute for actual D1 tests. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -53,8 +53,7 @@ class SqliteD1 {
 const setup = () => {
   const db = new SqliteD1();
   const s=new BoardService(db,env);
-  const execute=s.execute.bind(s);s.execute=(a,b,c={managementActor:"fixture-management"})=>execute(a,b,c);
-  return { db, s };
+   return { db, s };
 };
 const project = async (s) => (await s.execute("create_project", { name: "Example" })).project.id;
 const tasks = async (s, p, inputs) => s.execute("create_tasks", { projectId: p, tasks: inputs });
@@ -347,22 +346,21 @@ test('requirement edits and new failed runs invalidate accepted evidence and req
   summary=await s.execute('get_acceptance',{taskId:c.task.id}); assert.ok(summary.blockers.some(b=>b.includes('需求已變更'))); db.sql.close();
 });
 
-test('unresolved requirements, missing cases, missing runs and unconfigured Git flow block completion', async()=>{
+test('unresolved requirements, missing cases and missing runs block completion', async()=>{
  const {s,db}=setup(), p=await project(s); await tasks(s,p,[{title:'pending',category:'BACKEND'}]); const c=await claim(s);
  let state=await s.execute('get_acceptance',{taskId:c.task.id}), seq=0;
  const emit=async(kind,body)=>{
    const args=signed('fixture-owner',{eventId:`pending-${++seq}`,taskId:c.task.id,projectId:p,expectedRevision:state.revision,kind,body});
    state=await s.execute('record_acceptance_event',args);
  };
- const contract={sourceRef:'requirements.md',sourceVersion:'v1',codeRef:'b'.repeat(40),taskDigest:state.taskDigest,flowRef:'flows.md',flowVersion:'v1',implementationActor:'worker',questions:['Who may approve?'],assumptions:[],requirements:[{id:'R1',state:'CONFIRMED',acceptance:'Save data'},{id:'R2',state:'PENDING',acceptance:'Business decision pending'}],cases:[{id:'C1',kind:'BROWSER',scenario:'Save and refresh',requirementIds:['R1']}],gitPolicy};
- await assert.rejects(emit('CONTRACT',contract),/Git/);
- await emit('PROJECT_POLICY',{gitPolicy}); await emit('CONTRACT',contract);
+ const contract={sourceRef:'requirements.md',sourceVersion:'v1',codeRef:'b'.repeat(40),taskDigest:state.taskDigest,flowRef:'flows.md',flowVersion:'v1',implementationActor:'worker',questions:['Who may approve?'],assumptions:[],requirements:[{id:'R1',state:'CONFIRMED',acceptance:'Save data'},{id:'R2',state:'PENDING',acceptance:'Business decision pending'}],cases:[{id:'C1',kind:'BROWSER',scenario:'Save and refresh',requirementIds:['R1']}]};
+ await emit('CONTRACT',contract);
  assert.equal(state.canClose,false);
  for(const expected of ['人類決定','需求未確認','需求漏驗','失敗或未驗證']) assert.ok(state.blockers.some(b=>b.includes(expected)));
  await assert.rejects(complete(s,c,{commitRef:'b'.repeat(40)}),/不能結案/); db.sql.close();
 });
 
-test('exceptions require authorized approval and are invalidated by a later failed run; policy changes invalidate contracts',async()=>{
+test('exceptions require authorized approval and are invalidated by a later failed run',async()=>{
  const {s,db}=setup(),p=await project(s); await tasks(s,p,[{title:'exceptions',category:'BACKEND'}]); const c=await claim(s);
  const {send,contractId}=await attest((n,a)=>s.execute(n,a),c.task);
  const failed={contractId,codeRef:CODE_REF,caseId:'C1',runId:'f1',runnerProfile:'isolated-browser',result:'FAILED',artifactUri:'fixture://failure',artifactSha256:'c'.repeat(64),steps:'reload',actual:'failed',environment:'ISOLATED'};
@@ -373,8 +371,7 @@ test('exceptions require authorized approval and are invalidated by a later fail
  assert.equal(state.blockers.some(b=>b.includes('失敗或未驗證')),false);
  await send('fixture-runner','RUN',{...failed,runId:'f2'});
  state=await s.execute('get_acceptance',{taskId:c.task.id}); assert.ok(state.blockers.some(b=>b.includes('失敗或未驗證')));
- await send('fixture-owner','PROJECT_POLICY',{gitPolicy:{...gitPolicy,integrationTarget:'new-target'}});
- state=await s.execute('get_acceptance',{taskId:c.task.id}); assert.ok(state.blockers.some(b=>b.includes('Git 流程已變更'))); db.sql.close();
+ db.sql.close();
 });
 
 test('runner and reviewer identities remain independent even when they have extra permissions',async()=>{
@@ -395,8 +392,7 @@ test('a contract with unresolved business decisions blocks only that candidate a
  const {s,db}=setup(),p=await project(s); const created=await tasks(s,p,[{title:'blocked by business',category:'BACKEND'},{title:'independent',category:'BACKEND'}]);
  let state=await s.execute('get_acceptance',{taskId:created[0].id}), seq=0;
  const send=async(kind,body)=>{state=await s.execute('record_acceptance_event',signed('fixture-owner',{eventId:`business-${++seq}`,taskId:created[0].id,projectId:p,expectedRevision:state.revision,kind,body}));};
- await send('PROJECT_POLICY',{gitPolicy});
- await send('CONTRACT',{browserApplicable:false,browserExemptionReason:'Backend fixture',sourceRef:'spec',sourceVersion:'v1',codeRef:'b'.repeat(40),taskDigest:state.taskDigest,flowRef:'flow',flowVersion:'v1',implementationActor:'worker',questions:['Business rule undecided'],assumptions:[],requirements:[{id:'R',state:'PENDING',acceptance:'await owner'}],cases:[{id:'C',kind:'API',scenario:'NORMAL',requirementIds:['R']}],gitPolicy});
+ await send('CONTRACT',{browserApplicable:false,browserExemptionReason:'Backend fixture',sourceRef:'spec',sourceVersion:'v1',codeRef:'b'.repeat(40),taskDigest:state.taskDigest,flowRef:'flow',flowVersion:'v1',implementationActor:'worker',questions:['Business rule undecided'],assumptions:[],requirements:[{id:'R',state:'PENDING',acceptance:'await owner'}],cases:[{id:'C',kind:'API',scenario:'NORMAL',requirementIds:['R']}]});
  const winner=await claim(s); assert.equal(winner.task.id,created[1].id);
  const blocked=await claim(s); assert.equal(blocked.outcome,'BLOCKED_BY_REQUIREMENT'); assert.ok(blocked.blockedCandidates[0].requirementIssues.length); db.sql.close();
 });
@@ -448,7 +444,7 @@ test('mutable code refs and shared signing secrets are rejected; task field deli
  await assert.rejects(fixture.send('fixture-owner','CONTRACT',body),/完整 Git SHA/);
  const shared=structuredClone(authorities); shared['fixture-reviewer'].secret=shared['fixture-runner'].secret;
  s.env={BOARD_ACCEPTANCE_AUTHORITIES:JSON.stringify(shared)};
- await assert.rejects(s.execute('record_acceptance_event',signed('fixture-owner',{eventId:'shared-key',taskId:c.task.id,projectId:p,expectedRevision:fixture.summary.revision,kind:'PROJECT_POLICY',body:{gitPolicy}})),/不可共用/);
+ await assert.rejects(s.execute('record_acceptance_event',signed('fixture-owner',{eventId:'shared-key',taskId:c.task.id,projectId:p,expectedRevision:fixture.summary.revision,kind:'CONTRACT',body:fixture.summary.events.find(event => event.kind === 'CONTRACT').body})),/不可共用/);
  s.env=env;
  const before=(await s.execute('get_acceptance',{taskId:c.task.id})).taskDigest;
  await s.execute('block_task',{taskId:c.task.id,claimToken:c.claimToken,reasonType:'USER_INPUT',detail:'spec changed'});
@@ -505,89 +501,19 @@ test('historical DONE declarations require explicit signed upgrade before unlock
  db.sql.close();
 });
 
-test('project workflow supports empty projects, partial planning, explicit signed confirmation and revisioned reuse', async()=>{
- const {s}=setup(); const p=await project(s);
- let state=await s.execute('get_project_workflow',{projectName:'example'});
- assert.equal(state.status,'UNCONFIGURED');assert.equal(state.revision,0);assert.equal(state.active,null);
- state=await s.execute('prepare_project_workflow',{projectName:'EXAMPLE',expectedRevision:0,gitPolicy:{baseBranch:'feature/base'},sources:[{field:'baseBranch',kind:'PROJECT_RULE',ref:'AGENTS.md',version:'v1',detail:'documented rule'}],questions:[{field:'integrationTarget',question:'整合到哪裡？'}]});
- assert.equal(state.draft.version,1);assert.equal(state.draft.missingFields.length,6);assert.equal(state.draft.readyForConfirmation,false);
- const approve=state=>signed('fixture-owner',{...state.approvalPayload,approvalRef:'conversation://explicit-user-confirmation'});
- assert.equal(state.approvalPayload,null);
- await assert.rejects(s.execute('confirm_project_workflow',signed('fixture-owner',{kind:'CONFIRM_PROJECT_WORKFLOW',projectId:p,draftId:state.draft.version,expectedRevision:state.revision,previewDigest:state.draft.previewDigest,approved:true,approvalRef:'ref'})),/缺項/);
- state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:1,gitPolicy:{...gitPolicy,baseBranch:'feature/base'},questions:[]});
- assert.ok(state.draft.sources.some(e=>e.field==='baseBranch'&&e.kind==='PROJECT_RULE'));assert.equal(state.draft.readyForConfirmation,true);assert.equal(state.active,null);
- await assert.rejects(s.execute('confirm_project_workflow',signed('fixture-owner',{...state.approvalPayload,previewDigest:'0'.repeat(64),approvalRef:'ref'})),/版本/);
- await assert.rejects(s.execute('confirm_project_workflow',{actor:'fixture-owner',payload:approve(state).payload,signature:'0'.repeat(64)}),/簽章/);
- const original=state;
- state=await s.execute('confirm_project_workflow',approve(state));
- assert.equal(state.active.version,3);assert.equal(state.revision,3);assert.equal(state.status,'CONFIRMED');assert.equal(state.draft,null);assert.equal(state.active.confirmedBy,'fixture-owner');
- await assert.rejects(s.execute('confirm_project_workflow',approve(original)),/版本/);
- state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:3,gitPolicy:{reviewPolicy:'new review'}});
- assert.equal(state.active.version,3);assert.equal(state.draft.baseVersion,3);assert.equal(state.draft.gitPolicy.baseBranch,'feature/base');assert.deepEqual(state.draft.changes,[{field:'reviewPolicy',before:gitPolicy.reviewPolicy,after:'new review'}]);
- state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:4,gitPolicy:{baseBranch:''},sources:[],questions:[]});
- assert.equal(state.draft.missingFields.includes('baseBranch'),true);assert.ok(state.draft.sources.every(e=>e.kind==='SUGGESTION'));assert.equal(state.active.version,3);
- await s.execute('create_project',{name:'Other'});
- assert.equal((await s.execute('get_project_workflow',{projectName:'Other'})).status,'UNCONFIGURED');
- assert.equal((await s.getProjectWorkflow(p)).revision,5);
-});
 
-test('workflow confirmation requires scoped owner authority and board revision fencing; archived projects cannot change',async()=>{
- const {s,db}=setup();await project(s);
- const draft=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:0,gitPolicy});
- const payload={...draft.approvalPayload,approvalRef:'human-confirmation'};
- await assert.rejects(s.execute('confirm_project_workflow',signed('fixture-runner',payload)),/權限/);
- const scoped=structuredClone(authorities);scoped['fixture-owner'].projectIds=['99'];
- await assert.rejects(new BoardService(db,{BOARD_ACCEPTANCE_AUTHORITIES:JSON.stringify(scoped)}).execute('confirm_project_workflow',signed('fixture-owner',payload)),/權限/);
- const mixed=structuredClone(authorities);mixed['fixture-owner'].permissions.push('RUN');
- await assert.rejects(new BoardService(db,{BOARD_ACCEPTANCE_AUTHORITIES:JSON.stringify(mixed)}).execute('confirm_project_workflow',signed('fixture-owner',payload)),/不得兼任/);
- db.beforeBatch=()=>db.sql.exec('UPDATE board_revision SET revision=revision+1 WHERE id=1');
- await assert.rejects(s.execute('confirm_project_workflow',signed('fixture-owner',payload)),/更新/);
- assert.equal((await s.execute('get_project_workflow',{projectName:'Example'})).active,null);
- await s.execute('archive_project',{projectName:'Example',reason:'fixture',inProgressConfirmed:true});
- await assert.rejects(s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:1,gitPolicy}),/封存/);
- await assert.rejects(s.execute('confirm_project_workflow',signed('fixture-owner',payload)),/封存/);
-});
-
-test('new workflow revisions block legacy policy bypass and invalidate acceptance even when effective content returns to original',async()=>{
- const {s}=setup();const p=await project(s);
- await tasks(s,p,[{title:'Workflow fixture',description:'fixture',category:'BACKEND',dependsOnIndexes:[],dependsOnTaskIds:[]}]);
- const claimed=await claim(s);const attested=await attest((a,b)=>s.execute(a,b),claimed.task);
- assert.equal(attested.summary.canClose,true);
- let state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:0});
- assert.equal(state.status,'DRAFT');assert.deepEqual(state.draft.gitPolicy,gitPolicy);assert.equal(state.active,null);
- await assert.rejects(attested.send('fixture-owner','PROJECT_POLICY',{gitPolicy}),/版本化流程/);
- state=await s.execute('confirm_project_workflow',signed('fixture-owner',{...state.approvalPayload,approvalRef:'owner-confirmation'}));
- const invalid=await s.execute('get_acceptance',{taskId:claimed.task.id});
- assert.equal(invalid.canClose,false);assert.ok(invalid.blockers.some(b=>b.includes('流程版本')));
- const contract=invalid.events.find(e=>e.kind==='CONTRACT').body;
- await assert.rejects(attested.send('fixture-owner','CONTRACT',contract),/符合契約/);
- await attested.send('fixture-owner','CONTRACT',{...contract,workflowVersion:state.active.version});
- assert.ok(!(await s.execute('get_acceptance',{taskId:claimed.task.id})).blockers.some(b=>b.includes('流程版本')));
-});
-
-test('workflow provenance cannot present suggestions as project rules or reuse stale sources after field changes',async()=>{
- const {s}=setup();await project(s);
- await assert.rejects(s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:0,gitPolicy:{baseBranch:'base'},sources:[{field:'baseBranch',kind:'PROJECT_RULE',ref:'AGENTS.md'}]}),/文件與版本/);
- let state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:0,gitPolicy:{baseBranch:'base'},sources:[{field:'baseBranch',kind:'PROJECT_RULE',ref:'AGENTS.md',version:'v1'}]});
- assert.equal(state.draft.sources[0].kind,'PROJECT_RULE');
- state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:1,gitPolicy:{baseBranch:'different'}});
- assert.deepEqual(state.draft.sources,[{field:'baseBranch',kind:'SUGGESTION',ref:'',version:'',detail:'代理提出，等待需求負責人確認'}]);
- state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:2,gitPolicy:{},sources:[]});
- assert.deepEqual(state.draft.sources,[]);
- const stale=s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:2,gitPolicy:{baseBranch:'oops'}});
- await assert.rejects(stale,/更新/);
-});
-
-test('workflow management identity is transport context, not caller arguments; provenance and preview are normalized',async()=>{
- const {s,db}=setup();const p=await project(s);
- await assert.rejects(new BoardService(db,env).execute('prepare_project_workflow',{projectName:'Example',expectedRevision:0,gitPolicy,managementActor:'forged'}),/可信管理身分/);
- let state=await s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:0,gitPolicy:{baseBranch:' base '},sources:[{field:'baseBranch',kind:'PROJECT_RULE',ref:' AGENTS.md ',version:' v1 ',detail:' rule '}]});
- assert.equal(state.draft.previewDigest,'f3ebf5b15ddaaf87880dc3b7536ca59e8a62758acf13f3d869466335dbb284a5');
- assert.equal(Object.keys(state.draft.gitPolicy).length,7);assert.equal(state.draft.gitPolicy.baseBranch,'base');assert.equal(state.draft.gitPolicy.doneWhen,'');
- assert.deepEqual(state.draft.sources,[{field:'baseBranch',kind:'PROJECT_RULE',ref:'AGENTS.md',version:'v1',detail:'rule'}]);
- assert.equal((await s.first('SELECT actor FROM project_workflow_revision WHERE project_id=?',p)).actor,'fixture-management');
- assert.equal((await s.first("SELECT type FROM board_event WHERE type='project.workflow_changed'")).type,'project.workflow_changed');
- await assert.rejects(s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:1,gitPolicy:{baseBranch:'a'.repeat(2001)}}),/欄位不合法/);
- await assert.rejects(s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:1,sources:[{field:'baseBranch',kind:'SUGGESTION',version:'a'.repeat(201)}]}),/過長/);
- await assert.rejects(s.execute('prepare_project_workflow',{projectName:'Example',expectedRevision:1,questions:[{field:'baseBranch',question:'a'.repeat(1001)}]}),/問題內容/);
+test('new contracts reject retired fields and policy writes without advancing the journal', async () => {
+ const {s,db}=setup(), p=await project(s);
+ await tasks(s,p,[{title:'policy removal',category:'BACKEND'}]);
+ const {task}=await claim(s);
+ const summary=await s.execute('get_acceptance',{taskId:task.id});
+ const contract=fixtureContract(task, summary);
+ const send=(kind,body)=>s.execute('record_acceptance_event',signed('fixture-owner',{
+  eventId:'retired',taskId:task.id,projectId:p,expectedRevision:summary.revision,kind,body
+ }));
+ await assert.rejects(send('PROJECT_POLICY',{gitPolicy:legacyGitPolicy}),/未知驗收事件/);
+ await assert.rejects(send('CONTRACT',{...contract,gitPolicy:legacyGitPolicy}),/已移除專案 Git 流程欄位/);
+ await assert.rejects(send('CONTRACT',{...contract,workflowVersion:2}),/已移除專案 Git 流程欄位/);
+ assert.equal((await s.execute('get_acceptance',{taskId:task.id})).revision,0);
+ db.sql.close();
 });

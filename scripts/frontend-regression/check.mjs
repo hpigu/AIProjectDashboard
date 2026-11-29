@@ -12,6 +12,7 @@
 // 設計原則：只用 Node 內建的 http/WebSocket client（Node 22 內建 WebSocket 全域
 // 物件）驅動 Chrome DevTools Protocol，不引入 puppeteer/playwright 等 npm 套件。
 
+import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const args = parseArgs(process.argv.slice(2));
@@ -354,7 +355,6 @@ async function checkArchivedClaimability(session) {
         }
         return Promise.resolve(Response.json({ nodes: [{ ...task, status: 'TODO', claimable: true }], edges: [] }));
       }
-      if (path.endsWith('/workflow')) return Promise.resolve(Response.json({ status: 'UNCONFIGURED' }));
       return originalFetch(input, options);
     };
   })();`;
@@ -586,8 +586,6 @@ const liveUpdateFixture = `(() => {
       body = { ...task, status: 'TODO', description: state.description, history: [], prerequisites: [], downstreamTasks: [] };
     } else if (url.pathname.endsWith('/acceptance')) {
       body = { canClose: false, passedCases: [], blockers: [], events: [] };
-    } else if (url.pathname.endsWith('/workflow')) {
-      body = { status: 'UNCONFIGURED' };
     } else {
       return originalFetch(input, options);
     }
@@ -678,6 +676,17 @@ async function checkTaskEditRefreshesBoard(session) {
   });
 }
 
+async function checkRetiredWorkflowPanelIsAbsent(session) {
+  for (const viewport of [[1440, 900], [390, 844]]) {
+    await withLiveUpdateFixture(session, '?project=999', async () => {
+      await session.setViewport(...viewport);
+      await waitForBrowserState(session, 'document.querySelector(".task-card")', '缺少目前專案的任務');
+      assert.equal(await session.eval('document.querySelectorAll(".workflow-panel").length'), 0);
+      assert.equal(await session.eval('window.liveUpdateFixture.requests.some(path => path.endsWith("/workflow"))'), false);
+    });
+  }
+}
+
 async function checkDelayedStatusDoesNotDuplicateCounts(session) {
   await withLiveUpdateFixture(session, '?project=999', async () => {
     await waitForBrowserState(session, 'document.querySelector(".task-card")', '缺少目前專案的任務');
@@ -713,6 +722,7 @@ async function main() {
     await check('無 CSP violation', () => checkNoCspViolations(session));
     await check('零跨 origin 請求', () => checkNoCrossOriginRequests(session));
     await check('封存與還原的認領篩選和相依圖', () => checkArchivedClaimability(session));
+    await check('專案看板不顯示已移除的 Git 流程面板，也不請求舊 API', () => checkRetiredWorkflowPanelIsAbsent(session));
     await check('i18n: 手動切換更新 html lang 並於 reload 後保留', () => checkManualSwitchUpdatesHtmlLangAndPersists(session));
     await check('i18n: 不支援的 stored locale fallback 到 zh-TW', () => checkUnsupportedStoredLocaleFallsBackToDefault(session));
     await check('i18n: 無 stored 偏好時依瀏覽器語言偵測（含 zh-CN fallback）', () => checkBrowserLanguageDetectionWithoutStoredPreference(session));

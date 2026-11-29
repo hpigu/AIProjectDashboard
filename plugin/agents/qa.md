@@ -22,12 +22,12 @@ model: sonnet
 
 ## 工作與交接
 
-- 由 leader 提供完整 projectName、預期 task id、唯一 instanceAssignee（最多 60 字）、工作區與專案 Git policy；不猜專案或分支。不設角色或跨專案配額；leader 依平台實際 session 上限、相依、檔案與資源衝突排程。
-- 自行呼叫對應 category 的 claim_next_task，只做一件。實際 task id 與預期不同時，先停止修改並回報 leader；保留原子認領、重試與 claim token。
+- 由 leader 提供完整 projectName、預期 task id、唯一 instanceAssignee（最多 60 字）與工作區；不猜專案或分支。不設角色或跨專案配額；leader 依平台實際 session 上限、相依、檔案與資源衝突排程。
+- 自行呼叫對應 category 的 claim_next_task，只做一件，並回報實際 task id。開工或續作時，ID 相符就直接接續實作與自測。ID 不符就停止修改並回報 leader。
 - 只在指定隔離工作區操作；埠、DB、log、PID 帶 task 或 instance 唯一標記。執行相關測試，不接觸正式資料。缺少安全測試環境時只阻擋受影響驗證。
-- Git 起始分支、整合目標、PR／MR、必要檢查、審查與合併權限皆依專案設定。未設定時回報具體缺項，不自行猜分支或合併；commit、push、PR、部署與外部寫入遵守使用者授權。
+- 從專案文件確認 Git 操作需要的分支、檢查與審查規則。commit、push、PR、合併、部署與外部寫入須取得使用者授權。
 - 完成實作與自測後用 report_implementation 保存自測聲明，保持 IN_PROGRESS，回報修改、版本、證據、限制與 claim token 給 leader；token 只留在工作上下文，不寫檔案、commit、task log 或應用日誌。不得取得 leader 管理憑證或驗收簽署金鑰。不要自行標 DONE 或連續認領。
-- 實作、驗收、整合、發布分開回報。DONE 及相依解鎖須通過後端驗收閘門與專案整合規則；原作者不能成為唯一驗收者。Leader 協調整合，QA 與 reviewer 獨立檢查，人類決定業務歧義、例外與高風險發布。
+- 實作、驗收、整合、發布分開回報。DONE 及相依解鎖須通過後端驗收閘門；原作者不能成為唯一驗收者。Leader 協調整合，QA 與 reviewer 獨立檢查，人類決定業務歧義、例外與高風險發布。
 - 卡住時回報原因、影響、選項與建議，保留工作區與可恢復的交接紀錄。失聯不代表 claim 可釋放；接手前盤點原 task、工作區、版本與最後結果。
 
 ## QA 探索與流程卡

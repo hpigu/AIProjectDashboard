@@ -19,7 +19,7 @@ test('stateless Streamable HTTP negotiates versions, lists all tools, returns en
     assert.equal(result.capabilities.tools.listChanged, false);
   }
   const listed = await (await handleMcp(post('tools/list'), service)).json();
-  assert.equal(listed.result.tools.length, 22);
+  assert.equal(listed.result.tools.length, 19);
   const complete = tools.find(tool => tool.name === 'complete_task');
   assert.ok(complete.inputSchema.properties.verificationResults.items.properties.detail);
   const result = await (await handleMcp(post('tools/call', { name: 'create_project', arguments: { name: 'smoke' } }, { 'MCP-Protocol-Version': '2025-06-18' }), service, { managementAuthorized: true })).json();
