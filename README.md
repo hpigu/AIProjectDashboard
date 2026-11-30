@@ -10,7 +10,7 @@ Share project decisions and troubleshooting notes across sessions through the [p
 [Latest release](https://github.com/hpigu/AIProjectDashboard/releases/latest) ·
 [Installation guide](docs/installation.md) ·
 [MCP tools](docs/mcp-tools.md) ·
-[Acceptance protocol](docs/acceptance-protocol.md) ·
+[Task completion](docs/acceptance-protocol.md) ·
 [Authorization boundaries](docs/authorization-boundaries.md) ·
 [Backup and recovery](docs/backup-recovery.md)
 
@@ -31,8 +31,7 @@ every project update live in one browser tab.
   agents cannot receive the same task.
 - **Dependencies are enforced.** Blocked tasks are skipped until every prerequisite
   is done; independent work can continue.
-- **Completion is gated.** Versioned requirements, signed execution reports,
-  and independent review determine whether work can close.
+- **Structured completion.** Agents record verification results when completing a claimed task.
 - **Built for parallel sessions.** Claude Code and Codex can work on different
   projects and roles through the same board.
 - **Parallel roles without quotas.** The leader schedules across projects against
@@ -55,15 +54,11 @@ every project update live in one browser tab.
 This project is deliberately opinionated. It is a coordination layer for coding
 agents, not a general-purpose replacement for a human project-management suite.
 
-## Acceptance upgrade
+## Task completion
 
-All new completion operations, including legacy tasks, must pass the acceptance
-gate through `complete_task`; direct `update_task_status(..., DONE)` is removed.
-Existing DONE history stays intact but is unverified without current acceptance
-records and cannot unlock new downstream claims. Configure scoped signing identities
-before acceptance. Completion requires signed evidence and independent review. CI needs an isolated signing
-boundary that development agents and tested code cannot access. No authorities
-are enabled by default. See the [protocol and compatibility details](docs/acceptance-protocol.md).
+Use `complete_task` with the claim token, completion summary, and verification
+results. Once a task is DONE, it satisfies downstream prerequisites. See
+[task completion](docs/acceptance-protocol.md) for validation and data compatibility.
 
 This implementation and its isolated example do not verify a company system,
 company Git flow, or Amazon Bedrock settings. Source role changes do not update

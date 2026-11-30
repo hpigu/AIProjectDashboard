@@ -4,7 +4,7 @@
 `http://127.0.0.1:8080/mcp` 提供 Streamable HTTP MCP，並提供唯讀 REST/SSE
 與零建置 Vue 3 前端（完全離線，執行檔與字型皆 vendor 進 repo）。一個服務管理
 所有專案；專案由使用者明示名稱，不做目錄或 git remote 自動偵測。監聽位址
-`BOARD_HOST` 預設 `127.0.0.1`，`/mcp` 只有範圍有限的管理憑證與驗收簽章邊界，不得改綁公開
+`BOARD_HOST` 預設 `127.0.0.1`，`/mcp` 有範圍有限的管理授權，不得改綁公開
 位址對外暴露；本 repo 也未提供或驗證任何雲端伺服器部署方式（例如 Oracle
 Cloud）。
 
@@ -47,7 +47,7 @@ TODO 的 assignee/claimed_at 必為 NULL，IN_PROGRESS 必有認領者，BLOCKED
 `create_tasks` 以批次內 1-based 序號或既有 task id 指定前置，建立前驗證
 序號範圍、自我依賴與向前依賴。
 
-## 分派模式與可信驗收
+## 分派模式與任務驗證
 
 主 session 是唯一 leader，依事件驅動排程。角色與專案均不設配額；依平台實際
 session 上限保留 leader 槽，依任務相依、檔案與資源衝突派工，槽位不足時排隊補派。
@@ -58,15 +58,14 @@ leader 追蹤到實作回報或具體阻礙。ID 不符時停止修改並重新�
 保留 CAS、三次重試、claim token 與相依保護；失聯只提示，不自動釋放 claim。
 
 Git 操作依各專案文件與使用者授權。執行前確認基準、目標分支及必要檢查。實作、驗收、
-整合、發布分開記錄。通過後端驗收閘門才 DONE、解鎖相依。未獲授權不得自行 commit、
+整合、發布分開記錄。認領人提交完成摘要與驗證結果後，由 complete_task 轉為 DONE 並解鎖相依。未獲授權不得自行 commit、
 push、PR、合併、部署或更新線上角色。工作區、開發埠、DB、log 與 PID 使用 task 或 instance 唯一標記；
 dirty 或失聯工作區保留，接手前盤點 task、版本與最後結果。
 
 需求與驗收必須串起需求來源／版本、條件、案例、實際證據、受測版本與獨立結論。
 先區分已確認規則、待決問題及代理推測；影響行為的未決問題只阻擋相關工作。
-代理 PASSED 是自行聲明，可信證據須由有身分的受控執行器／CI 取得；只用預先核准的
-固定執行方式與隔離環境，不直接執行代理任意 shell 指令。必要項目失敗、未跑、版本
-不符或仍有未決需求不得完成。免驗須理由與人類核准；舊紀錄保留為歷史聲明。
+保存實際執行結果與可重跑證據，適用時引用 CI。使用隔離環境執行測試。必要項目失敗、未跑、版本
+不符或仍有未決需求不得完成。不適用的項目記錄原因。
 需求或程式版本變更重查證據適用性，不宣稱測試通過就完全符合需求。
 
 開發卡由認領人負責實作與自測。獨立 QA 另開 TEST 卡，由該卡認領人執行。
@@ -82,11 +81,8 @@ QA 從原始需求、文件與專案規則出發，在隔離環境探索實際�
 一般 MCP 工具沒有通用 caller identity。管理工具（含 preview、revise_knowledge_draft 與 review_knowledge）由獨立後端邊界
 預設拒絕：Java 要求至少 32 字元 BOARD_MANAGEMENT_TOKEN 與 leader 專用 Bearer
 header；Workers 以 MANAGEMENT_DEVICE_IDS JSON 陣列比對驗證成功的 deviceId。
-管理憑證與驗收簽署金鑰均不得交給 worker。授權嘗試寫 management_authorization_audit，
-AUTHORIZED_ATTEMPT 不代表業務動作成功；不保存 secret／args。驗收 HMAC 只識別
-授權簽署者，不證明內容真實，也不授權管理工具。可信簽署端隔離於受測程式與開發
-代理。這些有限邊界不是公司 SSO，server 仍維持 localhost，不對外公開。
-詳見 [管理授權](docs/authorization-boundaries.md)與[驗收協定](docs/acceptance-protocol.md)。
+管理憑證由 leader 保管。授權嘗試寫 management_authorization_audit。稽核保存授權結果與時間。
+詳見 [管理授權](docs/authorization-boundaries.md)。
 工具名稱以 server tools/list 或 /api/health 為準，client 白名單仍不能代替後端授權。
 
 五個 worker 的白名單包含知識查詢／提交草稿（`search_knowledge`、`get_knowledge`、`submit_knowledge_draft`）、`get_role` 與任務生命週期工具

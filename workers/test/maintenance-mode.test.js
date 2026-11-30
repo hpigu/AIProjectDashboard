@@ -12,7 +12,6 @@ const writes = {
   submit_knowledge_draft: {projectName:'p',kind:'DECISION',title:'t',content:'c',createdBy:'u'},
   revise_knowledge_draft: {projectName:'p',knowledgeId:1,expectedRevision:1,kind:'DECISION',title:'t',content:'c'},
   review_knowledge: {projectName:'p',knowledgeId:1,status:'ACTIVE',expectedRevision:1},
-  record_acceptance_event: { actor: "owner", payload: "{}", signature: "0".repeat(64) },
   create_project: { name: 'new project' },
   create_tasks: { projectId: 1, tasks: [{ title: 'task', description: '', category: 'TEST', dependsOnIndexes: [], dependsOnTaskIds: [] }] },
   claim_next_task: { projectName: 'project', category: 'TEST', assignee: 'worker' },
@@ -45,11 +44,11 @@ test('maintenance preserves discovery, ping and explicit read-only operations', 
   const seen = [];
   const service = { execute: async name => { seen.push(name); return { ok: true }; } };
   for (const [name, args] of Object.entries({ get_knowledge:{projectName:"p",knowledgeId:1}, search_knowledge:{projectName:"p"}, list_tasks: { projectId: 1 }, list_roles: {},
-    get_acceptance: { taskId: 1 }, get_role: { name: 'qa' }, preview_archive_project: { projectName: 'project' } })) {
+    get_role: { name: 'qa' }, preview_archive_project: { projectName: 'project' } })) {
     const body = await (await handleMcp(request('tools/call', { name, arguments: args }), service, { maintenance: true, managementAuthorized: true })).json();
     assert.notEqual(body.result.isError, true);
   }
-  assert.equal(seen.length, 7);
+  assert.equal(seen.length, 6);
   const discovery = await (await handleMcp(request('tools/list'), service, { maintenance: true, managementAuthorized: true })).json();
   assert.equal(discovery.result.tools.length, Object.keys(writes).length + seen.length);
   assert.deepEqual((await (await handleMcp(request('ping'), service, { maintenance: true })).json()).result, {});

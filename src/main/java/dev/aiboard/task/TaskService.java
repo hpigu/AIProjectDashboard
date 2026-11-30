@@ -295,10 +295,6 @@ public class TaskService {
         return ProjectTasksResult.found(project, tasks);
     }
 
-    private dev.aiboard.acceptance.AcceptanceService acceptance;
-    @org.springframework.beans.factory.annotation.Autowired
-    public void configureAcceptance(dev.aiboard.acceptance.AcceptanceService acceptance) { this.acceptance=acceptance; }
-
     @Transactional
     public ClaimNextTaskResult claimNextTask(String projectName, String categoryRaw, String assigneeRaw) {
         return claimNextTaskLocked(projectName, categoryRaw, assigneeRaw);
@@ -332,12 +328,11 @@ public class TaskService {
             Task candidate = null;
             for (Task task : candidates) {
                 List<TaskDto> prerequisites = waiting.getOrDefault(task.getId(), List.of());
-                List<String> issues = acceptance == null ? List.of() : acceptance.workBlockers(task.getId());
-                if (prerequisites.isEmpty() && issues.isEmpty()) {
+                if (prerequisites.isEmpty()) {
                     candidate = task;
                     break;
                 }
-                blocked.add(new BlockedCandidate(toDto(task), prerequisites, issues));
+                blocked.add(new BlockedCandidate(toDto(task), prerequisites));
             }
             if (candidate == null) {
                 return ClaimNextTaskResult.allBlocked(project.get(), category.name(), blocked);
@@ -387,20 +382,16 @@ public class TaskService {
     }
 
     /**
-     * 批次查出各任務尚未完成或未通過可信驗收的前置任務。
+     * 批次查出各任務尚未完成的前置任務。
      */
     public Map<Long, List<TaskDto>> getUnfinishedPrerequisites(List<Long> taskIds) {
         if (taskIds == null || taskIds.isEmpty()) {
             return Map.of();
         }
         Map<Long, List<TaskDto>> waiting = new LinkedHashMap<>();
-        Map<Long, Boolean> canClose = new java.util.HashMap<>();
         for (var row : taskDependencyRepository.findPrerequisitesForTasks(taskIds)) {
             Task prerequisite = row.getPrerequisite();
-            boolean completed = prerequisite.getStatus() == TaskStatus.DONE
-                    && (acceptance == null || canClose.computeIfAbsent(
-                            prerequisite.getId(), id -> acceptance.summary(id).canClose()));
-            if (!completed) {
+            if (prerequisite.getStatus() != TaskStatus.DONE) {
                 waiting.computeIfAbsent(row.getTaskId(), k -> new ArrayList<>()).add(toDto(prerequisite));
             }
         }
@@ -482,9 +473,7 @@ public class TaskService {
     }
 
     /** 被前置卡住的候選任務，以及它還在等哪些未完成的前置。 */
-    public record BlockedCandidate(TaskDto task, List<TaskDto> waitingFor, List<String> requirementIssues) {
-        public BlockedCandidate(TaskDto task, List<TaskDto> waitingFor) { this(task,waitingFor,List.of()); }
-    }
+    public record BlockedCandidate(TaskDto task, List<TaskDto> waitingFor) {}
 
     public enum ClaimOutcome {
         CLAIMED,

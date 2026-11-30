@@ -66,7 +66,7 @@ class McpProtocolE2ETest {
             "archive_project", "block_task", "claim_next_task", "complete_task",
             "create_project", "create_tasks", "get_role", "list_roles", "list_tasks",
             "get_knowledge", "search_knowledge", "submit_knowledge_draft", "revise_knowledge_draft", "review_knowledge",
-            "get_acceptance", "record_acceptance_event", "report_implementation",
+            "report_implementation",
             "preview_archive_project", "reset_task_claim", "restore_project",
             "set_task_dependencies", "update_task_details", "update_task_status", "upsert_role");
 
@@ -153,10 +153,10 @@ class McpProtocolE2ETest {
     }
 
     @Test
-    void completeTaskDescriptionListsCurrentAcceptanceRequirements() {
+    void completeTaskDescriptionListsCurrentCompletionRequirements() {
         var tool = toolNamed(rpc("tools/list", Map.of()).path("tools"), "complete_task");
         assertThat(tool.path("description").asText())
-                .contains("版本化需求契約", "受控執行證據", "獨立核准", "commitRef", "codeRef")
+                .contains("token", "完成摘要", "驗證結果", "FAILED")
                 .doesNotContainPattern("(?i)專案\\s*git|git\\s*(?:流程|policy|workflow)");
     }
 
@@ -278,7 +278,7 @@ class McpProtocolE2ETest {
         assertThat(restTemplate.getForEntity(api + "/tasks/" + sourceTaskId + "/history", String.class)
                 .getStatusCode().value()).isEqualTo(200);
         assertThat(restTemplate.getForEntity(api + "/tasks/" + sourceTaskId + "/acceptance", String.class)
-                .getStatusCode().value()).isEqualTo(200);
+                .getStatusCode().value()).isEqualTo(404);
         assertThat(restTemplate.postForEntity(collection, input, String.class).getStatusCode().value()).isEqualTo(405);
         var audit = auditDb.queryForList("""
                 SELECT tool_name, decision FROM management_authorization_audit

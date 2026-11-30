@@ -36,10 +36,6 @@ evidence:
 
 QA 先自行探索需求、文件、畫面與程式，整理出以上卡片；實作只能作線索。尚未確認的業務問題阻擋對應驗收。截圖輔助說明，必須配合資料與後續行為斷言；錄影不能單獨當正確性證明。變更需求或程式後，重新確認案例與舊證據是否適用。
 
-## 證據接收與授權
+## 回報與結案
 
-`record_acceptance_event(actor, payload, signature)` 接收簽署事件；payload 是原始 JSON，含 `eventId`、`projectId`、`taskId`、`expectedRevision`、`kind`、`body`。讀取使用 `get_acceptance` 或 `GET /api/projects/{id}/tasks/{taskId}/acceptance`。CONTRACT 連結來源版本、受測 codeRef、taskDigest、流程卡、需求與案例；RUN、REVIEW、EXCEPTION、INTEGRATION 分別保留執行、獨立結論、核准例外與整合紀錄。
-
-`BOARD_ACCEPTANCE_AUTHORITIES` 設定可信 actor 的 secret（至少 32 字元）、projectIds、permissions 與 runnerProfiles。金鑰只放獨立受控環境，開發代理不可取得。受控執行器使用預先核准的固定執行方式與隔離資料；看板不直接執行代理提交的 shell。部署前應由人類配置權責不同的簽署者；單純填寫 PASSED、簽一份自述，或附一張截圖都不能提升成可信執行證據。
-
-完整事件、權限與舊任務相容性見 [驗收協定](acceptance-protocol.md)。HMAC 證明設定的簽署身分，不自動證明敘述真實；CI 簽署端需隔離於開發代理與受測程式。
+認領人以 `report_implementation` 回報進度或測試失敗。完成必要驗證後，用 `complete_task` 提交摘要、驗證結果與受測版本。獨立 QA 在自己的 TEST 卡回報。詳細規則見[任務驗證與結案](acceptance-protocol.md)。

@@ -41,7 +41,7 @@ OTHER 由 leader 在範圍與授權明確時處理。環境無法啟動 subagent
 
 ## 4. 開發自測與獨立 QA
 
-新派工時，worker 先 get_role，再 claim 一件並立即回報實際 ID。開工時，ID 相符的認領人直接進入指定隔離工作區實作與自測。續作時，原認領人沿用現有認領並接續工作。完成後用 report_implementation 保存聲明，保持 IN_PROGRESS，回報版本、diff、實際結果、限制及內部 claim token。遇到阻礙時回報可重跑證據與具體缺項。Leader 查核範圍與交接完整性，不能獨自解釋需求或取代 QA／reviewer。
+新派工時，worker 先 get_role，再 claim 一件並立即回報實際 ID。開工時，ID 相符的認領人直接進入指定隔離工作區實作與自測。續作時，原認領人沿用現有認領並接續工作。交接時用 report_implementation 記錄進度。完成本卡工作與必要驗證後，認領人用 complete_task 結案，回報版本、diff、實際結果與限制。遇到阻礙時回報可重跑證據與具體缺項。Leader 查核範圍與交接完整性，不能獨自解釋需求或取代 QA／reviewer。
 
 開發卡由認領人負責實作與相關自測。需要獨立 QA 時，leader 在建卡授權範圍內另開 TEST 卡，交由該 TEST 卡認領人執行並回報。
 
@@ -49,18 +49,18 @@ QA 從原始需求出發，讀文件與專案規則，在隔離環境探索真�
 
 對適用正常、錯誤、邊界、權限與失敗情境執行完整瀏覽器操作，檢查正確儲存、重新整理與下游使用；禁止操作需驗證請求被拒絕，不只看選單。保留可重跑步驟、實際結果、版本與必要截圖／操作紀錄。各專案自行選框架，看板接收證據；截圖或錄影不能單獨證明行為正確。Reviewer 獨立檢查完整已指定 diff、需求漏驗、測試有效性與安全風險，唯讀回報。
 
-## 5. 完成閘門與整合
+## 5. 結案與整合
 
-逐需求追溯來源／版本 → 驗收條件 → 案例 → 實際證據 → 受測版本 → 獨立結論。代理填 PASSED 是自行聲明；可信證據由有身分的受控執行器／CI 取得，使用預先核准的執行方式、權限與隔離環境。不得直接執行代理任意提交的 shell 指令。角色文字與工具白名單不是 server 授權；驗收與管理寫入必須受後端保護。
+看板角色指引若仍引用舊版驗收簽署，照以下結案流程執行。
 
-必要驗收失敗、未跑、版本不符或未決需求時不得 DONE。需求／程式版本變更即重查相關證據適用性；免驗或不適用需要理由與人類核准。舊紀錄保留為歷史聲明，不直接升級為可信證據。測試通過只代表已測案例，不代表完全符合需求。
+逐項核對需求、案例、實際結果與受測版本。必要驗證失敗、未跑或版本不符時，先修正或回報具體阻礙。不適用的項目記錄原因。
 
-實作完成、驗收完成、整合與發布分開記錄。完成後端要求的獨立驗收與必要檢查後才 complete_task／DONE，此時才解鎖相依。整合及發布依專案要求與使用者授權執行。
+認領人以 claim token、完成摘要和驗證結果呼叫 complete_task。任務轉為 DONE 後解鎖相依。實作、QA、整合與發布分開記錄，整合與發布依專案規則及使用者授權執行。
 
 ## 工具與人類授權
 
 五個 worker 可使用 search_knowledge、get_knowledge、submit_knowledge_draft、get_role、claim_next_task、block_task、report_implementation、complete_task、update_task_status。恢復／釋放用 update_task_status；reset_task_claim 僅 leader 確認 token 遺失後復原。worker 不取得規格／相依修改、建任務、封存或角色寫入工具；發現需要時回報 leader。
 
-preview_archive_project、archive_project、restore_project、upsert_role 僅在使用者目前對話明確要求對應操作後執行。封存先 preview；若有 IN_PROGRESS，實際封存前再次確認。不要求使用者複製 token。Java 管理工具須 leader 專用 BOARD_MANAGEMENT_TOKEN Bearer 憑證；Workers 須在 MANAGEMENT_DEVICE_IDS 核准清單的已驗證裝置。管理憑證與驗收簽署金鑰都不交給 worker。管理工具包含 preview，預設拒絕未授權者；授權稽核只代表嘗試，不代表業務成功。此邊界不是通用 SSO，正式 MCP 仍維持 localhost，不對外公開。
+preview_archive_project、archive_project、restore_project、upsert_role 僅在使用者目前對話明確要求對應操作後執行。封存先 preview；若有 IN_PROGRESS，實際封存前再次確認。不要求使用者複製 token。Java 管理工具須 leader 專用 BOARD_MANAGEMENT_TOKEN Bearer 憑證；Workers 須在 MANAGEMENT_DEVICE_IDS 核准清單的已驗證裝置。管理憑證由 leader 保管。管理工具包含 preview，預設拒絕未授權者；授權稽核只代表嘗試，不代表業務成功。此邊界不是通用 SSO，正式 MCP 仍維持 localhost，不對外公開。
 
 暫停／取消時停止新派工，保存成果與狀態；取消不是刪除或回滾授權。人類決定業務歧義、接受例外、核准高風險操作與發布。最後只摘要已通過、失敗／未驗、待決事項及能否結案的理由，按需提供詳細證據，不用信心分數取代驗收。

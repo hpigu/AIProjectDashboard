@@ -28,12 +28,12 @@ test('management uses the authenticated device allowlist and fails closed for ab
  const allowed=await (await handler(request('create_project',{name:'project'}),{BOARD_MODE:'mcp',MANAGEMENT_DEVICE_IDS:'["worker"]'})).json();
  assert.notEqual(allowed.result.isError,true); assert.equal(calls,1);
 });
-test('signed acceptance and claim-token lifecycle tools do not require management rights',async()=>{
+test('claim-token lifecycle tools do not require management rights',async()=>{
  let calls=0; const service={execute:async()=>{calls++;return {ok:true};}};
- for(const [name,args] of Object.entries({record_acceptance_event:{actor:'owner',payload:'{}',signature:'0'.repeat(64)},get_acceptance:{taskId:1},claim_next_task:{projectName:'p',category:'BACKEND',assignee:'worker'},report_implementation:{taskId:1,claimToken:'claim',summary:'self report',verificationResults:[{name:'test',result:'PASSED',detail:''}]}})) {
+ for(const [name,args] of Object.entries({claim_next_task:{projectName:'p',category:'BACKEND',assignee:'worker'},report_implementation:{taskId:1,claimToken:'claim',summary:'self report',verificationResults:[{name:'test',result:'PASSED',detail:''}]}})) {
   const body=await (await handleMcp(request(name,args),service)).json(); assert.notEqual(body.result.isError,true);
  }
- assert.equal(calls,4);
+ assert.equal(calls,2);
 });
 
 test('management audit records only authenticated identity and authorization attempt before invoking service',async()=>{

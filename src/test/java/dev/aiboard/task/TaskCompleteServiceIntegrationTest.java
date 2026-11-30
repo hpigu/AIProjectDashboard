@@ -53,6 +53,7 @@ class TaskCompleteServiceIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        cleanup.update("DELETE FROM acceptance_event");
         cleanup.update("UPDATE task SET current_block_event_id=NULL");
         cleanup.update("DELETE FROM task_block_dependency");
         cleanup.update("DELETE FROM task_block_event");
@@ -61,19 +62,6 @@ class TaskCompleteServiceIntegrationTest {
         taskLogRepository.deleteAll();
         taskRepository.deleteAll();
         projectRepository.deleteAll();
-    }
-
-    @Test
-    void completeTask_selfReportedPassedDoesNotCreateTrustedEvidence() {
-        var project = projectService.createProject("signed gate fixture", null).project();
-        taskService.createTasks(project.id(), List.of(new TaskService.TaskInput("任務", null, "BACKEND")));
-        var claimed = taskService.claimNextTask("signed gate fixture", "BACKEND", "backend-dev");
-        Long taskId = claimed.task().id();
-        assertThatThrownBy(() -> taskCompleteService.completeTask(taskId, claimed.claimToken(), "代理自行聲明",
-                List.of(new TaskCompleteService.VerificationInput("自測", "PASSED", null)), null, "abc123", null))
-                .hasMessageContaining("不能結案");
-        assertThat(taskRepository.findById(taskId).orElseThrow().getStatus()).isEqualTo(TaskStatus.IN_PROGRESS);
-        assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(taskId)).isEmpty();
     }
 
     @Test
@@ -96,19 +84,29 @@ class TaskCompleteServiceIntegrationTest {
     }
 
     @Test
-    void completeTask_legacyEvidenceRemainsUnverifiedAndUnchanged() {
-        var project = projectService.createProject("signed gate fixture", null).project();
+    void completeTask_acceptsEvidenceWithoutSigningAndPreservesHistoricalRows() {
+        var project = projectService.createProject("completion fixture", null).project();
         taskService.createTasks(project.id(), List.of(new TaskService.TaskInput("任務", null, "BACKEND")));
-        var claimed = taskService.claimNextTask("signed gate fixture", "BACKEND", "backend-dev");
+        var claimed = taskService.claimNextTask("completion fixture", "BACKEND", "backend-dev");
         Long taskId = claimed.task().id();
-        // 舊版完成聲明保留供查閱，不會自動升級成可信驗收證據。
+        String historicalPayload = "{\"kind\":\"CONTRACT\",\"body\":{\"questions\":[\"historical question\"]}}";
+        cleanup.update("""
+                INSERT INTO acceptance_event (event_id, project_id, task_id, actor, kind, payload)
+                VALUES ('legacy-contract', ?, ?, 'historical-owner', 'CONTRACT', ?)
+                """, project.id(), taskId, historicalPayload);
         evidenceRepository.save(new TaskCompletionEvidence(taskId, "舊版完成聲明", null, "old", "backend-dev"));
-        assertThatThrownBy(() -> taskCompleteService.completeTask(taskId, claimed.claimToken(), "代理自行聲明",
-                List.of(new TaskCompleteService.VerificationInput("自測", "PASSED", null)), null, "abc123", null))
-                .hasMessageContaining("不能結案");
-        assertThat(taskRepository.findById(taskId).orElseThrow().getStatus()).isEqualTo(TaskStatus.IN_PROGRESS);
-        assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(taskId)).hasSize(1);
-        assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(taskId).getFirst().getSummary()).isEqualTo("舊版完成聲明");
+
+        taskCompleteService.completeTask(taskId, claimed.claimToken(), "完成驗證",
+                List.of(new TaskCompleteService.VerificationInput("自測", "PASSED", null)), null, "abc123", null);
+
+        assertThat(taskRepository.findById(taskId).orElseThrow().getStatus()).isEqualTo(TaskStatus.DONE);
+        assertThatThrownBy(() -> taskCompleteService.completeTask(taskId, null, "不能追加未授權紀錄",
+                List.of(new TaskCompleteService.VerificationInput("自測", "PASSED", null)), null, null, null))
+                .hasMessageContaining("只有進行中或受阻");
+        assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(taskId))
+                .extracting(TaskCompletionEvidence::getSummary).containsExactly("舊版完成聲明", "完成驗證");
+        assertThat(cleanup.queryForObject("SELECT payload FROM acceptance_event WHERE event_id='legacy-contract'",
+                String.class)).isEqualTo(historicalPayload);
     }
 
     @Test
@@ -132,10 +130,10 @@ class TaskCompleteServiceIntegrationTest {
     }
 
     @Test
-    void updateTaskStatus_legacyTaskAlsoRequiresTrustedAcceptance() {
-        var project = projectService.createProject("signed gate fixture", null).project();
+    void updateTaskStatus_legacyTaskStillRequiresCompleteTask() {
+        var project = projectService.createProject("completion fixture", null).project();
         taskService.createTasks(project.id(), List.of(new TaskService.TaskInput("任務", null, "BACKEND")));
-        var claimed = taskService.claimNextTask("signed gate fixture", "BACKEND", "backend-dev");
+        var claimed = taskService.claimNextTask("completion fixture", "BACKEND", "backend-dev");
         Long taskId = claimed.task().id();
         var legacy = taskRepository.findById(taskId).orElseThrow(); legacy.setRequireEvidence(false); taskRepository.save(legacy);
         assertThatThrownBy(() -> taskService.updateStatus(taskId, "DONE", null, claimed.claimToken()))
@@ -162,26 +160,6 @@ class TaskCompleteServiceIntegrationTest {
     }
 
     @Test
-    void completeTask_gateAppliesToBothNewAndLegacyTasks() {
-        var project = projectService.createProject("signed gate fixture", null).project();
-        taskService.createTasks(project.id(), List.of(new TaskService.TaskInput("任務", null, "BACKEND")));
-        var claimed = taskService.claimNextTask("signed gate fixture", "BACKEND", "backend-dev");
-        Long taskId = claimed.task().id();
-        assertThatThrownBy(() -> taskCompleteService.completeTask(taskId, claimed.claimToken(), "代理自行聲明",
-                List.of(new TaskCompleteService.VerificationInput("自測", "PASSED", null)), null, "abc123", null))
-                .hasMessageContaining("不能結案");
-        assertThat(taskRepository.findById(taskId).orElseThrow().getStatus()).isEqualTo(TaskStatus.IN_PROGRESS);
-        assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(taskId)).isEmpty();
-        var legacy = taskRepository.findById(taskId).orElseThrow(); legacy.setRequireEvidence(false); taskRepository.save(legacy);
-        assertThatThrownBy(() -> taskCompleteService.completeTask(taskId, claimed.claimToken(), "代理自行聲明",
-                List.of(new TaskCompleteService.VerificationInput("自測", "PASSED", null)), null, "abc123", null))
-                .hasMessageContaining("不能結案");
-        assertThat(taskRepository.findById(taskId).orElseThrow().getStatus()).isEqualTo(TaskStatus.IN_PROGRESS);
-        assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(taskId)).isEmpty();
-    }
-
-
-    @Test
     void implementationReportsAppendDeclarationsAndKeepStateTokenAndVersionProtection() {
         var project=projectService.createProject("implementation report fixture",null).project();
         taskService.createTasks(project.id(),List.of(new TaskService.TaskInput("reported implementation",null,"BACKEND")));
@@ -201,7 +179,7 @@ class TaskCompleteServiceIntegrationTest {
         assertThat(evidenceRepository.findByTaskIdOrderByIdAsc(id)).extracting(TaskCompletionEvidence::getSummary)
             .containsExactly("self declaration","failure honestly reported");
         assertThat(taskRepository.findById(id).orElseThrow().getVersion()).isEqualTo(version+2);
-        assertThatThrownBy(() -> taskCompleteService.completeTask(id,claim.claimToken(),"try close",passed,null,null,null)).hasMessageContaining("不能結案");
+        assertThat(taskRepository.findById(id).orElseThrow().getStatus()).isEqualTo(TaskStatus.IN_PROGRESS);
     }
 
     @Test

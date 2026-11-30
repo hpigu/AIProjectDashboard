@@ -54,4 +54,4 @@ node workers/scripts/benchmark.mjs --baseline "$baseline_dir" --samples 20
 
 驗收、認領、封存與相依規則由服務端執行。腳本適合處理預檢、固定測資、輸出比較和報告，實際資料仍透過既有授權邊界。
 
-行為對照可先從相依圖著手。兩個後端的相依圖都只在進行中專案標記可認領。Java 依前置任務的 DONE 狀態判斷，Workers 還會檢查前置任務的可信驗收。兩個後端認領時另會檢查候選任務的需求是否待決。這些條件可能讓畫面標記和實際認領結果不同。 [Java 相依圖](../src/main/java/dev/aiboard/task/DependencyGraphService.java) · [Workers 認領與相依圖](../workers/src/service.js)
+行為對照可先從相依圖著手。兩個後端的相依圖都只在進行中專案標記可認領。兩個後端都依前置任務的 DONE 狀態判斷。 [Java 相依圖](../src/main/java/dev/aiboard/task/DependencyGraphService.java) · [Workers 認領與相依圖](../workers/src/service.js)

@@ -71,8 +71,8 @@ unless you explicitly pass `--force` or `-Force`.
 Use assets from one immutable release tag and verify them against that release's
 `ai-project-board-backend-V-SHA256SUMS.txt`.
 
-The source checkout includes management authorization and signed acceptance. The published [v3.2.1 release](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
-predates those features. Follow its [server installation instructions](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/docs/installation.md#L7-L103), then use the
+The source checkout includes management authorization. The published [v3.2.1 release](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
+predates management authorization. Follow its [server installation instructions](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/docs/installation.md#L7-L103), then use the
 [v3.2.1 MCP-only connection](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/README.md#L175-L194)
 to create your first card. Use the plugin version matching your server.
 

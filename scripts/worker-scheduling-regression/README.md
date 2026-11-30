@@ -6,4 +6,4 @@
 
 Git fixture 在系統 temp 建立 repository 與 worktrees，驗證 dirty 成果保留及明確指定的整合門檻；其中 dev/task 名稱只屬此例，不是通用分支規則。成功與失敗都保留結果，不碰正式資料。
 
-真實瀏覽器、SQLite、HTTP MCP 與獨立代理審查交接的限定範例見 [驗收流程](../../docs/acceptance-demo-flow.md)。完整真實多 worker 的長時間啟動、失聯接手及公司整合環境仍須另外演練；此模型不替代它。
+完整真實多 worker 的長時間啟動、失聯接手及公司整合環境仍須另外演練；此模型不替代它。

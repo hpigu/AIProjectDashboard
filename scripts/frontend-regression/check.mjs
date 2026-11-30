@@ -595,9 +595,9 @@ const liveUpdateFixture = `(() => {
     } else if (url.pathname === '/api/projects/999/knowledge/7') {
       body = { ...entry, content: '<b data-fixture="untrusted">Read the migration log</b>' };
     } else if (url.pathname === '/api/projects/999/tasks/1') {
-      body = { ...task, status: 'TODO', description: state.description, history: [], prerequisites: [], downstreamTasks: [] };
-    } else if (url.pathname.endsWith('/acceptance')) {
-      body = { canClose: false, passedCases: [], blockers: [], events: [] };
+      body = { ...task, status: 'TODO', description: state.description, history: [], prerequisites: [], downstreamTasks: [],
+        completionEvidence: { summary: 'Recorded verification', completedBy: 'worker-a', completedAt: date,
+          verifications: [{ id: 1, name: 'Regression passed', result: 'PASSED' }] } };
     } else {
       return originalFetch(input, options);
     }
@@ -733,6 +733,11 @@ async function checkTaskEditRefreshesBoard(session) {
     await waitForBrowserState(session, 'document.querySelector(".dependency-node")', '缺少初始相依節點');
     await click('.dependency-node');
     await waitForBrowserState(session, 'document.querySelector(".detail-description")?.textContent === "Original description"', '缺少初始任務詳情');
+    await waitForBrowserState(session, 'document.querySelector(".detail-evidence")?.textContent.includes("Regression passed")',
+      '任務詳情未顯示驗證紀錄');
+    if (await session.eval('window.liveUpdateFixture.requests.some(path => path.endsWith("/acceptance"))')) {
+      throw new Error('任務詳情仍要求簽署驗收摘要');
+    }
     await session.eval(`(() => {
       const fixture = window.liveUpdateFixture;
       fixture.task.title = 'Edited task';

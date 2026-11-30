@@ -21,14 +21,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "logging.file.name=/tmp/ai-project-board-claim-test.log"
 })
 class TaskClaimConcurrencyTest {
-    @org.springframework.test.context.DynamicPropertySource
-    static void signedAuthorities(org.springframework.test.context.DynamicPropertyRegistry properties) {
-        dev.aiboard.acceptance.AcceptanceServiceIntegrationTest.authorities(properties);
-    }
-    @Autowired dev.aiboard.acceptance.AcceptanceService acceptance;
-    @Autowired org.springframework.jdbc.core.JdbcTemplate acceptanceDb;
-
-
     @Autowired
     private ProjectService projectService;
 
@@ -49,7 +41,6 @@ class TaskClaimConcurrencyTest {
 
     @BeforeEach
     void cleanDatabase() {
-        acceptanceDb.update("DELETE FROM acceptance_event");
         taskLogRepository.deleteAll();
         taskRepository.deleteAll();
         projectRepository.deleteAll();
@@ -107,7 +98,6 @@ class TaskClaimConcurrencyTest {
                 taskService.claimNextTask("相依守衛測試", "INFRA", "infra");
         assertThat(infra.claimed()).isTrue();
         assertThat(infra.claimToken()).isNotBlank();
-        dev.aiboard.acceptance.AcceptanceServiceIntegrationTest.approveFixture(acceptance, taskRepository.findById(infra.task().id()).orElseThrow());
         taskCompleteService.completeTask(infra.task().id(), infra.claimToken(), "環境設定完成",
                 List.of(new TaskCompleteService.VerificationInput("手動確認", "PASSED", null)),
                 null, "a".repeat(40), null);
@@ -179,7 +169,6 @@ class TaskClaimConcurrencyTest {
         assertThat(stillInProgress.getStatus()).isEqualTo(TaskStatus.IN_PROGRESS);
 
         // 真正的認領者帶對 token 才能完成（走 complete_task，同樣受 token 保護）。
-        dev.aiboard.acceptance.AcceptanceServiceIntegrationTest.approveFixture(acceptance, taskRepository.findById(taskId).orElseThrow());
         TaskCompleteService.CompleteResult result = taskCompleteService.completeTask(
                 taskId, claimedByA.claimToken(), "完成受保護任務",
                 List.of(new TaskCompleteService.VerificationInput("手動確認", "PASSED", null)),
