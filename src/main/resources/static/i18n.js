@@ -34,14 +34,6 @@
         results: '顯示 {count} 筆已核准知識（最多 30 筆）', by: '建立者 {name}', sourceTask: '來源任務 #{id}', commit: 'Commit {ref}',
         kind: { DECISION: '技術決策', CONVENTION: '開發規範', PITFALL: '踩雷紀錄', TROUBLESHOOTING: '問題排查' },
       },
-      acceptance: {
-        title: '需求與驗收摘要', accepted: '目前契約的必要驗收與獨立審查已通過；不代表所有需求已完全符合或已發布。', blocked: '目前不能確認結案',
-        passed: '已通過案例', none: '尚無', unknown: '資源／成本：未知（未連接受信任的計量來源）', details: '展開版本與驗收證據',
-        declared: '代理自行聲明／歷史紀錄；可信驗收請以上方摘要為準。', unavailable: '驗收資料無法取得，目前不可確認結案',
-        requirements: '需求狀態', decisions: '需要決定的問題', assumptions: '代理推測（非正式需求）', casePassed: '必要案例已通過', unverified: '尚未通過或待確認',
-        stages: '階段', implemented: '實作已回報', notReported: '實作尚未回報', integrated: '整合有紀錄', notIntegrated: '整合未確認', released: '發布有紀錄', notReleased: '尚無發布紀錄',
-        dispatch: '最近派工／交接', stale: '逾 15 分鐘未回報，請確認 session 狀態；claim 仍保留',
-      },
       app: {
         title: 'AI PROJECT BOARD',
       },
@@ -129,6 +121,7 @@
         blockedBadge: '有阻塞',
       },
       levelTwo: {
+        verificationByAssignee: '驗證結果由認領人回報。',
         projectProgress: '專案完成進度',
         statusNavigation: '依任務狀態切換',
         matchCount: '顯示 {count} / {total} 項任務',
@@ -227,14 +220,6 @@
         results: 'Showing {count} approved entries (up to 30)', by: 'Created by {name}', sourceTask: 'Source task #{id}', commit: 'Commit {ref}',
         kind: { DECISION: 'Technical decision', CONVENTION: 'Development convention', PITFALL: 'Pitfall', TROUBLESHOOTING: 'Troubleshooting' },
       },
-      acceptance: {
-        title: 'Requirements and acceptance', accepted: 'Required checks and independent review passed for this contract; this does not prove complete correctness or release.', blocked: 'Closure is not confirmed',
-        passed: 'Passed cases', none: 'None', unknown: 'Resources / cost: unknown (no trusted metering source)', details: 'Expand versions and evidence',
-        declared: 'Agent declaration / historical record; see the acceptance summary for verified status.', unavailable: 'Acceptance data unavailable; closure cannot be confirmed',
-        requirements: 'Requirements', decisions: 'Decisions needed', assumptions: 'Agent assumptions (not confirmed requirements)', casePassed: 'Required cases passed', unverified: 'Not passed or unconfirmed',
-        stages: 'Stages', implemented: 'Implementation reported', notReported: 'Implementation not reported', integrated: 'Integration recorded', notIntegrated: 'Integration unconfirmed', released: 'Release recorded', notReleased: 'No release record',
-        dispatch: 'Latest dispatch / handoff', stale: 'No report for over 15 minutes; confirm session status. Claim remains held.',
-      },
       app: {
         title: 'AI PROJECT BOARD',
       },
@@ -322,6 +307,7 @@
         blockedBadge: 'Has blockers',
       },
       levelTwo: {
+        verificationByAssignee: 'Verification results reported by the assignee.',
         projectProgress: 'Project progress',
         statusNavigation: 'Switch task status',
         matchCount: 'Showing {count} of {total} tasks',

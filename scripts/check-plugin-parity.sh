@@ -49,7 +49,7 @@ ok()   { echo "  [OK] $*"; }
 # 意義。工具清單本身以 McpToolConfig 註冊的六個類別為準。
 # ---------------------------------------------------------------------------
 BOARD_TOOLS="create_project create_tasks list_tasks claim_next_task block_task
-complete_task report_implementation get_acceptance record_acceptance_event update_task_status reset_task_claim preview_archive_project
+complete_task report_implementation update_task_status reset_task_claim preview_archive_project
 archive_project restore_project update_task_details set_task_dependencies
 search_knowledge get_knowledge submit_knowledge_draft revise_knowledge_draft review_knowledge
 list_roles get_role upsert_role"

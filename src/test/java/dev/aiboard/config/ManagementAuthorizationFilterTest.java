@@ -47,7 +47,7 @@ class ManagementAuthorizationFilterTest {
         }
     }
     @Test void readAndLifecycleCallsDoNotRequireManagementCredential() throws Exception {
-        for(String name:new String[]{"get_role","list_tasks","get_acceptance","claim_next_task","block_task","report_implementation","complete_task","update_task_status","record_acceptance_event"}) {
+        for(String name:new String[]{"get_role","list_tasks","claim_next_task","block_task","report_implementation","complete_task","update_task_status"}) {
             var result=call("",null,tool(name),"/mcp");
             assertThat(result.reached()).isTrue(); assertThat(result.body()).isEqualTo(tool(name));
         }

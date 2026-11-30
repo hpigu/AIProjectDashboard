@@ -52,18 +52,6 @@ entry disappears from the default search. Publish a corrected finding as a new d
 | `complete_task(taskId, claimToken?, summary, verificationResults, changedFiles?, commitRef?, expectedVersion?)` | Complete an IN_PROGRESS or BLOCKED task with verification evidence. |
 | `update_task_status(taskId, status, note?, claimToken?)` | Compatibility status endpoint. Resume with IN_PROGRESS and release with TODO. All tasks must use complete_task to reach DONE. |
 
-## Signed acceptance
-
-| Tool | Purpose |
-|---|---|
-| `get_acceptance(taskId)` | Read current requirement/runner/review evidence, revision, digests, and closure blockers. |
-| `record_acceptance_event(actor, payload, signature)` | Append a scoped HMAC-signed event; only configured authorities may sign. No shell execution or artifact download. |
-
-These are separate from worker self-test declarations. Signers need independent
-keys and permissions; HMAC authenticates the configured signer, not the truth of
-its claims. See [acceptance protocol](acceptance-protocol.md) before configuring
-CONTRACT, RUN, REVIEW, or exceptions.
-
 ## Leader-only operations
 
 Archive, restore, and role writes require explicit authorization from the user in
@@ -122,13 +110,11 @@ atomic compare-and-swap claim operation.
 
 ## Completion and blockers
 
-All new completion operations, including legacy tasks, use `complete_task` and
-the signed acceptance gate. `update_task_status(..., DONE)` is disabled.
-Legacy DONE history is preserved as unverified history. Self-reported
-`verificationResults` do not substitute for signed RUN and independent REVIEW.
-The tested codeRef must match the completion commitRef.
-See [acceptance protocol](acceptance-protocol.md) for scoped signing authorities,
-event schemas, exceptions, and compatibility.
+Use `complete_task` with the claim token, a completion summary, and at least one
+verification result. A FAILED result blocks completion. A NOT_RUN result requires
+an explanation. Use `report_implementation` to record interim work. The task drawer
+displays the completion report. DONE tasks satisfy downstream prerequisites.
+See [task completion](acceptance-protocol.md) for details.
 
 `block_task` accepts these reason types:
 

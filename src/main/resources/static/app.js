@@ -922,14 +922,9 @@ const LevelTwo = {
       this.detailError = null;
       try {
         const path = `/api/projects/${this.projectId}/tasks/${taskId}`;
-        const [payload, acceptance] = await Promise.all([
-          fetchJson(path, options),
-          fetchJson(path + '/acceptance', options).catch(() => ({
-            canClose: false, passedCases: [], blockers: [this.t('acceptance.unavailable')], events: [],
-          })),
-        ]);
+        const payload = await fetchJson(path, options);
         if (controller.signal.aborted) return;
-        this.detail = { ...payload, acceptance };
+        this.detail = payload;
         await nextTick();
         if (!controller.signal.aborted && preserveScroll && this.$refs.detailPanel) this.$refs.detailPanel.scrollTop = previousScroll;
       } catch (e) {
@@ -1006,20 +1001,6 @@ const LevelTwo = {
       // 找不到對應翻譯就照後端原字串顯示，而不是把警示符號露在畫面上。
       return label.startsWith('⚠') ? reason : label;
     },
-    acceptanceContract(acceptance) { return (acceptance.events || []).filter(e => e.kind === 'CONTRACT').at(-1)?.body || {}; },
-    acceptanceCurrentEvents(acceptance) {
-      const contract = (acceptance.events || []).filter(e => e.kind === 'CONTRACT').at(-1);
-      return (acceptance.events || []).filter(e => contract && e.body.contractId === contract.eventId);
-    },
-    acceptanceRequirements(acceptance) {
-      const contract = this.acceptanceContract(acceptance);
-      return (contract.requirements || []).map(r => {
-        const cases = (contract.cases || []).filter(c => c.requirementIds.includes(r.id));
-        return { ...r, passed: r.state === 'CONFIRMED' && cases.length > 0 && cases.every(c => acceptance.passedCases.includes(c.id)) };
-      });
-    },
-    acceptanceDispatch(acceptance) { return (acceptance.events || []).filter(e => e.kind === 'DISPATCH').at(-1)?.body; },
-    dispatchStale(dispatch) { const timestamp = Date.parse(dispatch.lastSeen); return Number.isFinite(timestamp) && Date.now() - timestamp > 15 * 60000; },
     visibleVerifications(evidence) {
       const items = evidence && Array.isArray(evidence.verifications)
         ? evidence.verifications
@@ -1292,20 +1273,6 @@ const LevelTwo = {
             <p v-else class="detail-empty">{{ t('levelTwo.none') }}</p>
           </section>
 
-          <section v-if="detail.acceptance" class="detail-section detail-acceptance">
-            <h3>{{ t('acceptance.title') }}</h3>
-            <p>{{ detail.acceptance.canClose ? t('acceptance.accepted') : t('acceptance.blocked') }}</p>
-            <p>{{ t('acceptance.passed') }}：{{ detail.acceptance.passedCases.join('、') || t('acceptance.none') }}</p>
-            <ul><li v-for="reason in detail.acceptance.blockers" :key="reason">{{ reason }}</li></ul>
-            <p>{{ t('acceptance.requirements') }}</p>
-            <ul><li v-for="r in acceptanceRequirements(detail.acceptance)" :key="r.id">{{ r.id }}：{{ r.passed ? t('acceptance.casePassed') : t('acceptance.unverified') }} — {{ r.acceptance }}</li></ul>
-            <div v-if="acceptanceContract(detail.acceptance).questions?.length"><p>{{ t('acceptance.decisions') }}</p><ul><li v-for="q in acceptanceContract(detail.acceptance).questions">{{ q }}</li></ul></div>
-            <div v-if="acceptanceContract(detail.acceptance).assumptions?.length"><p>{{ t('acceptance.assumptions') }}</p><ul><li v-for="q in acceptanceContract(detail.acceptance).assumptions">{{ q }}</li></ul></div>
-            <p>{{ t('acceptance.stages') }}：{{ detail.completionEvidence ? t('acceptance.implemented') : t('acceptance.notReported') }} · {{ acceptanceCurrentEvents(detail.acceptance).some(e => e.kind === 'INTEGRATION') ? t('acceptance.integrated') : t('acceptance.notIntegrated') }} · {{ acceptanceCurrentEvents(detail.acceptance).some(e => e.kind === 'RELEASE') ? t('acceptance.released') : t('acceptance.notReleased') }}</p>
-            <div v-if="acceptanceDispatch(detail.acceptance)"><p>{{ t('acceptance.dispatch') }}：{{ acceptanceDispatch(detail.acceptance).sessionId }} · {{ acceptanceDispatch(detail.acceptance).lastSeen }}</p><p v-if="dispatchStale(acceptanceDispatch(detail.acceptance))">{{ t('acceptance.stale') }}</p></div>
-            <p>{{ t('acceptance.unknown') }}</p>
-            <details><summary>{{ t('acceptance.details') }}</summary><pre class="detail-description">{{ JSON.stringify(detail.acceptance.events, null, 2) }}</pre></details>
-          </section>
           <section v-if="detail.completionEvidence" class="detail-section detail-evidence">
             <div class="section-title-row">
               <h3>{{ detail.status === 'DONE' ? t('levelTwo.completionEvidence') : t('levelTwo.lastCompletionEvidence') }}</h3>
@@ -1313,7 +1280,7 @@ const LevelTwo = {
                 {{ detail.status === 'DONE' ? 'CURRENT' : 'HISTORICAL' }}
               </span>
             </div>
-            <p>{{ t('acceptance.declared') }}</p><p class="detail-description">{{ detail.completionEvidence.summary }}</p>
+            <p>{{ t('levelTwo.verificationByAssignee') }}</p><p class="detail-description">{{ detail.completionEvidence.summary }}</p>
             <dl class="evidence-meta">
               <div><dt>{{ t('levelTwo.completedBy') }}</dt><dd>{{ detail.completionEvidence.completedBy ? '@' + detail.completionEvidence.completedBy : t('levelTwo.emptyValue') }}</dd></div>
               <div><dt>{{ t('levelTwo.completedAt') }}</dt><dd>{{ formatDate(detail.completionEvidence.completedAt) }}</dd></div>

@@ -22,11 +22,11 @@ public class McpToolConfig {
                                                                   RoleTools roleTools,
                                                                   TaskBlockTools taskBlockTools,
                                                                   TaskCompleteTools taskCompleteTools,
-                                                                  TaskEditTools taskEditTools, dev.aiboard.mcp.AcceptanceTools acceptanceTools,
+                                                                  TaskEditTools taskEditTools,
                                                                   KnowledgeTools knowledgeTools) {
         return MethodToolCallbackProvider.builder()
                 .toolObjects(projectBoardTools, projectArchiveTools, roleTools, taskBlockTools, taskCompleteTools,
-                        taskEditTools, acceptanceTools, knowledgeTools)
+                        taskEditTools, knowledgeTools)
                 .build();
     }
 }

@@ -21,13 +21,12 @@ public class TaskCompleteService {
     private final ProjectService projectService;
     private final BoardEventPublisher eventPublisher;
     private final ClaimTokenService claimTokenService;
-    private final dev.aiboard.acceptance.AcceptanceService acceptance;
 
     public TaskCompleteService(TaskRepository taskRepository, TaskLogRepository taskLogRepository,
                                 TaskCompletionEvidenceRepository evidenceRepository,
                                 TaskCompletionVerificationRepository verificationRepository,
                                 ProjectService projectService, BoardEventPublisher eventPublisher,
-                                ClaimTokenService claimTokenService, dev.aiboard.acceptance.AcceptanceService acceptance) {
+                                ClaimTokenService claimTokenService) {
         this.taskRepository = taskRepository;
         this.taskLogRepository = taskLogRepository;
         this.evidenceRepository = evidenceRepository;
@@ -35,7 +34,6 @@ public class TaskCompleteService {
         this.projectService = projectService;
         this.eventPublisher = eventPublisher;
         this.claimTokenService = claimTokenService;
-        this.acceptance = acceptance;
     }
 
     /**
@@ -71,7 +69,12 @@ public class TaskCompleteService {
         }
 
         TaskStatus current = task.getStatus();
-        if(!finishing && current != TaskStatus.IN_PROGRESS && current != TaskStatus.BLOCKED) throw new BoardException("實作回報只適用已認領的進行中或受阻任務");
+        if (!finishing && current != TaskStatus.IN_PROGRESS && current != TaskStatus.BLOCKED) {
+            throw new BoardException("實作回報只適用已認領的進行中或受阻任務");
+        }
+        if (current == TaskStatus.DONE) {
+            throw new BoardException("只有進行中或受阻的任務可以回報或結案");
+        }
         // #137：complete_task 是比通用 update_task_status 更嚴謹的替代路徑（帶
         // claim token／expectedVersion／完成證據驗證），額外允許 BLOCKED 直接轉
         // DONE——語意是「帶著已完成的證據回報，任務本身不再受阻」。這裡刻意不放寬
@@ -120,8 +123,6 @@ public class TaskCompleteService {
             throw new BoardException("任務 #" + taskId
                     + " 有 verification 結果為 FAILED，不能標記 DONE；請先解決或改標記為 BLOCKED");
         }
-
-        if(finishing) acceptance.assertCompletable(taskId, commitRef);
 
         String assignee = task.getAssignee();
         TaskCompletionEvidence evidence = new TaskCompletionEvidence(taskId, trimmedSummary,

@@ -1,4 +1,3 @@
-import { acceptanceSummary, recordAcceptance, assertCompletable, workBlockers } from './acceptance.js';
 /** Domain service for D1. No HTTP/MCP types or credentials cross this boundary.
  * Every writer fences all reads with a database revision. A failed CHECK in a
  * D1 batch rolls back mutations, audit records and the outbox together. This is
@@ -8,8 +7,6 @@ const CATEGORIES = ["BACKEND", "FRONTEND", "TEST", "INFRA", "DOC", "OTHER"];
 const STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "DONE"];
 const ACTIONS = new Set([
   "search_knowledge", "get_knowledge", "submit_knowledge_draft", "revise_knowledge_draft", "review_knowledge",
-  "record_acceptance_event",
-  "get_acceptance",
   "create_project",
   "create_tasks",
   "list_tasks",
@@ -28,7 +25,7 @@ const ACTIONS = new Set([
   "list_roles",
   "upsert_role"
 ]);
-const READ_ACTIONS = new Set(["search_knowledge", "get_knowledge", "get_acceptance", "list_tasks", "preview_archive_project", "get_role", "list_roles"]);
+const READ_ACTIONS = new Set(["search_knowledge", "get_knowledge", "list_tasks", "preview_archive_project", "get_role", "list_roles"]);
 class BoardError extends Error {
   constructor(message, status = 400, code = "INVALID_ARGUMENT") {
     super(message);
@@ -342,45 +339,27 @@ class BoardService {
     const rows = await this.all(`SELECT d.task_id,t.* FROM task candidate
       JOIN task_dependency d ON d.task_id=candidate.id
       JOIN task t ON t.id=d.depends_on_task_id
-      WHERE candidate.project_id=? ${candidateFilter} ORDER BY t.sort_order,t.id`, ...params);
-    const result = new Map(), acceptance = new Map();
+      WHERE candidate.project_id=? AND t.status<>'DONE' ${candidateFilter} ORDER BY t.sort_order,t.id`, ...params);
+    const result = new Map();
     for (const t of rows) {
-      let summary = null;
-      if (t.status === "DONE") {
-        if (!acceptance.has(t.id)) acceptance.set(t.id, await acceptanceSummary(this,t.id));
-        summary = acceptance.get(t.id);
-        if (summary.canClose) continue;
-      }
-      const prerequisite = summary ? { ...taskDto(t), acceptanceUnverified:true, reason:summary.blockers.join("；") } : taskDto(t);
       if (!result.has(t.task_id)) result.set(t.task_id, []);
-      result.get(t.task_id).push(prerequisite);
+      result.get(t.task_id).push(taskDto(t));
     }
     return result;
   }
   async claimCandidates(projectId, category) {
     return this.all("SELECT * FROM task WHERE project_id=? AND category=? AND status='TODO' ORDER BY sort_order,id", projectId, category);
   }
-  async selectClaimCandidate(candidates, waiting) {
-    const issues = new Map();
-    for (const task of candidates) {
-      const blockers = await workBlockers(this, task);
-      if (blockers.length) issues.set(task.id, blockers);
-      else if (!waiting.has(task.id)) return { candidate: task, issues };
-    }
-    return { candidate: null, issues };
-  }
-  blockedClaim(category, candidates, waiting, issues) {
+  blockedClaim(category, candidates, waiting) {
     return {
       projectFound: true,
       category,
-      outcome: issues.size ? "BLOCKED_BY_REQUIREMENT" : "BLOCKED_BY_DEPENDENCY",
+      outcome: "BLOCKED_BY_DEPENDENCY",
       claimed: false,
-      blockedByDependency: candidates.some(task => waiting.has(task.id)),
-      blockedByRequirement: issues.size > 0,
+      blockedByDependency: true,
       blockedCandidates: candidates.map(task => ({
         task: taskDto(task),
-        waitingFor: waiting.get(task.id) ?? [],
-        requirementIssues: issues.get(task.id) ?? []
+        waitingFor: waiting.get(task.id) ?? []
       }))
     };
   }
@@ -396,9 +375,9 @@ class BoardService {
       const candidates = await this.claimCandidates(p2.id, category);
       if (!candidates.length) return { projectFound: true, project: projectDto(p2), category, outcome: contended ? "CONTENDED" : "NO_TASK", claimed: false, contended };
       const waiting = await this.waiting(p2.id, category);
-      const { candidate, issues } = await this.selectClaimCandidate(candidates, waiting);
+      const candidate = candidates.find(task => !waiting.has(task.id));
       if (!candidate) return {
-        ...this.blockedClaim(category, candidates, waiting, issues),
+        ...this.blockedClaim(category, candidates, waiting),
         project: projectDto(p2),
       };
       const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join(
@@ -425,8 +404,8 @@ class BoardService {
     const remaining = await this.claimCandidates(p.id, category);
     if (remaining.length) {
       const waiting = await this.waiting(p.id, category);
-      const { candidate, issues } = await this.selectClaimCandidate(remaining, waiting);
-      if (!candidate) return this.blockedClaim(category, remaining, waiting, issues);
+      const candidate = remaining.find(task => !waiting.has(task.id));
+      if (!candidate) return this.blockedClaim(category, remaining, waiting);
     }
     return { projectFound: true, category, outcome: "CONTENDED", claimed: false, contended: true };
   }
@@ -542,18 +521,6 @@ class BoardService {
       ...this.assertChanged()]);
     return { ...entry, status, revision: entry.revision + 1 };
   }
-  async record_acceptance_event(a) {
-    return recordAcceptance(this, a);
-  }
-  async get_acceptance(a) {
-    id(a.taskId, "taskId");
-    return acceptanceSummary(this, a.taskId);
-  }
-  async getAcceptance(projectId, taskId) {
-    const t = await this.task(taskId);
-    check(t.project_id === projectId, "任務不屬於此專案", 404);
-    return acceptanceSummary(this, taskId);
-  }
   async reset_task_claim(a) {
     const t = await this.editableTask(a);
     check(["IN_PROGRESS", "BLOCKED"].includes(t.status), "任務已完成或尚未被認領，無需重置");
@@ -610,10 +577,10 @@ class BoardService {
   }
   async submitCompletion(a, finishing) {
     const t = await this.editableTask(a);
-    check((finishing ? ["IN_PROGRESS", "BLOCKED", "DONE"] : ["IN_PROGRESS", "BLOCKED"]).includes(t.status), "只有已認領的任務可以回報");
     if (t.status === "DONE" && typeof a.claimToken === "string" && a.claimToken.trim()) {
       throw new BoardError("claim token 已失效", 403);
     }
+    check(["IN_PROGRESS", "BLOCKED"].includes(t.status), "只有進行中或受阻的任務可以回報或結案");
     await this.ownership(t, a.claimToken);
     const summary = required(a.summary, "summary"), verifications = array(a.verificationResults, "verificationResults");
     check(verifications.length, "必須附上至少一筆 verificationResults");
@@ -625,7 +592,6 @@ class BoardService {
       return { name, result: result2, detail };
     });
     const changedFiles = optional(a.changedFiles, "changedFiles")?.trim() || null, commitRef = optional(a.commitRef, "commitRef", 200)?.trim() || null;
-    if (finishing) await assertCompletable(this, t.id, commitRef);
     const evidenceId = (await this.first("SELECT coalesce(max(id),0)+1 AS n FROM task_completion_evidence")).n, at = now();
     const extra = [
       this.stmt("INSERT INTO task_completion_evidence(id,task_id,summary,changed_files,commit_ref,completed_by,completed_at) VALUES(?,?,?,?,?,?,?)", evidenceId, t.id, summary, changedFiles, commitRef, t.assignee ?? "unknown", at),

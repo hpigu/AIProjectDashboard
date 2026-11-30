@@ -1,5 +1,7 @@
 # 本次實作與驗證摘要
 
+> 這是舊版驗收簽署的歷史紀錄。現行流程見[任務驗證與結案](acceptance-protocol.md)。
+
 日期：2026-11-09。這是 repo 開發成果與隔離驗證，不是正式服務升級或公司系統驗收。
 
 ## 已完成
@@ -27,7 +29,7 @@
 範例結果：`/var/folders/zm/cfhkzrvx79g27ht131f3t4nm0000gn/T/board-acceptance-demo-oDTDj4/result.json`。
 範例程式 codeRef：`8220c14dab0fa26ecd83329e5cc94487a41660f2aa2ab12b47dcb75c40a24078`。
 同目錄保存 execution.json、review-request.json、independent-review.json、browser.png、board.png、fixture.sqlite。
-流程卡、五個機制檔案與執行報告分別有內容雜湊；詳細重跑方式見 [隔離範例流程](acceptance-demo-flow.md)。
+流程卡、五個機制檔案與執行報告分別有內容雜湊。
 
 七種情境：正常新增、重複錯誤、格式邊界、reader 操作失敗、角色儲存／重新整理、editor 後續流程、禁止操作 403 且無額外副作用。額外證明自稱 PASSED、未決需求、缺證據、未授權 RUN、偽簽章、錯版本、FAILED、漏驗及缺獨立審查均不能完成。核准後再由真實看板 UI 檢查需求／案例摘要並輸出 PASSED。
 

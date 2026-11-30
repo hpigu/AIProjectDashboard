@@ -1,4 +1,3 @@
-import { env as acceptanceEnv, attest, CODE_REF, signed, fixtureContract, legacyGitPolicy } from './acceptance-fixture.js';
 // Real local workerd + D1 emulation, with outbound networking disabled.
 // All credentials are generated in memory and never logged or saved.
 import test from 'node:test';
@@ -84,7 +83,7 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
       mf = new Miniflare(convertV4MiniflareOptions({ host: '127.0.0.1', port: 0, inspectorPort: 0, cf: false,
         resourcePersistencePath: directory, workers: [
           { name: 'web', modules: true, script, compatibilityDate: '2026-11-04', compatibilityFlags: ['enable_request_signal'], outboundService,
-            d1Databases: { DB: 'integration-db' }, bindings: { ...acceptanceEnv, BOARD_MODE: 'web',
+            d1Databases: { DB: 'integration-db' }, bindings: { BOARD_MODE: 'web',
               CLOUDFLARE_ACCESS_TEAM: 'test-team', CLOUDFLARE_ACCESS_AUD: 'integration-audience',
               OWNER_EMAIL: owner }, serviceBindings: { ASSETS: async request => {
                 const path = new URL(request.url).pathname;
@@ -95,7 +94,7 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
                 });
               } } },
           { name: 'mcp', modules: true, script, compatibilityDate: '2026-11-04', compatibilityFlags: ['enable_request_signal'], outboundService,
-            d1Databases: { DB: 'integration-db' }, bindings: { ...acceptanceEnv, BOARD_MODE: 'mcp',
+            d1Databases: { DB: 'integration-db' }, bindings: { BOARD_MODE: 'mcp',
               MANAGEMENT_DEVICE_IDS: JSON.stringify(['integration-device']), MACHINE_TOKEN_HASHES: JSON.stringify(deviceHashes) } }
         ] }));
       return { web: await mf.getWorker('web'), machine: await mf.getWorker('mcp'),
@@ -272,56 +271,31 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
       assert.equal((await browser(`/api/projects/${project.id}/workflow`)).status, 404);
     });
 
-    await t.test('historical D1 contract bytes and completion conditions survive workflow removal', async () => {
+    await t.test('retires signing, keeps historical rows, and unlocks dependents after completion', async () => {
       const call = async (name, args) => domain(await first.callTool({ name, arguments: args }));
       const project = (await call('create_project', { name: 'Historical acceptance fixture' })).project;
-      const [upstream] = await call('create_tasks', { projectId: project.id, tasks: [
+      const [upstream, dependent] = await call('create_tasks', { projectId: project.id, tasks: [
         { title: 'historical upstream', description: '', category: 'BACKEND', dependsOnIndexes: [], dependsOnTaskIds: [] },
         { title: 'dependent', description: '', category: 'BACKEND', dependsOnIndexes: [1], dependsOnTaskIds: [] },
       ] });
       const claimArgs = { projectName: project.name, category: 'BACKEND', assignee: 'historical-worker' };
       const owned = await call('claim_next_task', claimArgs);
-      const taskId = upstream.id;
-      assert.equal(owned.task.id, taskId);
-      const summary = () => call('get_acceptance', { taskId });
-      const proposal = JSON.stringify({ gitPolicy: legacyGitPolicy, sources: [], questions: [] });
-      const insertWorkflow = revision => db.prepare(`INSERT INTO project_workflow_revision
-        (project_id,revision,state,base_revision,proposal_json,preview_digest,actor,approval_ref)
-        VALUES (?,?,'CONFIRMED',?,?,?,'fixture-owner','approval-reference')`).bind(project.id, revision, revision - 1, proposal, 'a'.repeat(64)).run();
+      assert.equal(owned.task.id, upstream.id);
+      assert.equal((await call('claim_next_task', claimArgs)).outcome, 'BLOCKED_BY_DEPENDENCY');
 
-      // Restore records written by the old server before calling the new application's ordinary API.
-      await insertWorkflow(2);
-      const contractId = 'historical-workflow-contract';
-      const contract = signed('fixture-owner', { eventId: contractId, projectId: project.id, taskId,
-        expectedRevision: 0, kind: 'CONTRACT', body: {
-          ...fixtureContract(owned.task, await summary()), gitPolicy: legacyGitPolicy, workflowVersion: 2,
-        } });
+      const eventId = 'historical-workflow-contract';
+      const payload = JSON.stringify({ kind: 'CONTRACT', body: { questions: ['Historical unresolved question'] } });
       await db.prepare(`INSERT INTO acceptance_event(event_id,project_id,task_id,actor,kind,payload)
-        VALUES (?,?,?,?,'CONTRACT',?)`).bind(contractId, project.id, taskId, contract.actor, contract.payload).run();
-      const evidence = { contractId, codeRef: CODE_REF };
-      const send = async (actor, kind, body) => {
-        const expectedRevision = (await summary()).revision;
-        return call('record_acceptance_event', signed(actor, { eventId: `historical-${kind}`,
-          projectId: project.id, taskId, expectedRevision, kind, body }));
-      };
-      await send('fixture-runner', 'RUN', { ...evidence, caseId: 'C1', runId: 'historical-run',
-        runnerProfile: 'isolated-browser', result: 'PASSED', artifactUri: 'fixture://historical-run',
-        artifactSha256: 'b'.repeat(64), steps: 'refresh', actual: 'persisted', environment: 'ISOLATED' });
-      const reviewed = await send('fixture-reviewer', 'REVIEW', { ...evidence,
-        subjectDigest: (await summary()).subjectDigest, decision: 'APPROVED', reason: 'Historical proof remains valid' });
-      assert.deepEqual(reviewed.blockers, ['尚未記錄核准整合']);
-      assert.equal((await send('fixture-owner', 'INTEGRATION', { ...evidence, ref: 'historical-integration' })).canClose, true);
-      await call('complete_task', { taskId, claimToken: owned.claimToken, summary: 'historical task verified',
-        commitRef: CODE_REF, verificationResults: [{ name: 'historical fixture', result: 'PASSED', detail: 'observed' }] });
+        VALUES (?,?,?,?,'CONTRACT',?)`).bind(eventId, project.id, upstream.id, 'historical-owner', payload).run();
+      for (const name of ['get_acceptance', 'record_acceptance_event']) {
+        await assert.rejects(first.callTool({ name, arguments: {} }), /Unknown tool/);
+      }
 
-      // A later policy revision could have invalidated the completed contract before the upgrade.
-      await insertWorkflow(3);
-      const stale = await summary();
-      assert.equal(stale.canClose, false);
-      assert.ok(stale.blockers.some(reason => reason.includes('版本不符')));
-      assert.equal((await call('claim_next_task', claimArgs)).claimed, false);
-      const original = await db.prepare('SELECT payload FROM acceptance_event WHERE event_id=?').bind(contractId).first();
-      assert.equal(original.payload, contract.payload);
+      await call('complete_task', { taskId: upstream.id, claimToken: owned.claimToken, summary: 'Verified task',
+        verificationResults: [{ name: 'compatibility', result: 'PASSED', detail: 'Verified with the old row present' }] });
+      assert.equal((await call('claim_next_task', claimArgs)).task.id, dependent.id);
+      const original = await db.prepare('SELECT payload FROM acceptance_event WHERE event_id=?').bind(eventId).first();
+      assert.equal(original.payload, payload);
     });
 
     let projectId;
@@ -481,28 +455,19 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
       const buffered = { value: '' };
       try {
         assert.match(await frame(reader, buffered), /event: heartbeat/);
-        await attest(async (name,args) => domain(await first.callTool({name,arguments:args})), (await domain(await first.callTool({name:'list_tasks',arguments:{projectId}}))).tasks.find(t => t.id === claimedTask));
         domain(await first.callTool({ name: 'complete_task', arguments: { taskId: claimedTask,
-          summary: 'integration passed', changedFiles: 'workers/', commitRef: CODE_REF, claimToken,
+          summary: 'integration passed', changedFiles: 'workers/', commitRef: "a".repeat(40), claimToken,
           verificationResults: [{ name: 'runtime integration', result: 'PASSED', detail: 'local workerd' }] } }));
-        const observed = new Set();
-        for (let i = 0; i < 8 && observed.size < 2; i++) {
+        let statusChanged = false;
+        for (let i = 0; i < 8 && !statusChanged; i++) {
           const event = await frame(reader, buffered);
           assert.equal(event.includes(claimToken), false);
-          if (event.includes('event: task.acceptance_changed')) {
-            const data = event.split('\n').find(line => line.startsWith('data: '));
-            assert.deepEqual(JSON.parse(data.slice(6)), { projectId, taskId: claimedTask });
-            observed.add('acceptance');
-          }
-          if (event.includes('event: task.status_changed')) observed.add('status');
+          statusChanged = /event: task.status_changed/.test(event);
         }
-        assert.deepEqual(observed, new Set(['acceptance', 'status']));
+        assert.equal(statusChanged, true);
       } finally { await reader.cancel(); }
       assert.equal((await db.prepare('SELECT status FROM task WHERE id=?').bind(claimedTask).first()).status, 'DONE');
-      const acceptance = await (await browser(`/api/projects/${projectId}/tasks/${claimedTask}/acceptance`)).json();
-      assert.equal(acceptance.canClose, true);
-      assert.equal(acceptance.events.find(e => e.kind === 'RUN')._verifiedActor, 'fixture-runner');
-      assert.equal((await browser(`/api/projects/${projectId + 999}/tasks/${claimedTask}/acceptance`)).status, 404);
+      assert.equal((await browser(`/api/projects/${projectId}/tasks/${claimedTask}/acceptance`)).status, 404);
     });
 
     await t.test('the real D1 engine rolls back partial mutations and supports 50-task batches', async () => {

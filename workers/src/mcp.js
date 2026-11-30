@@ -5,7 +5,7 @@ const json = (body, status = 200) => Response.json(body, { status });
 const failure = (id, code, message, status = 200) => json({ jsonrpc: '2.0', id, error: { code, message } }, status);
 // New tools stay paused unless explicitly classified as read-only.
 const managementTools = new Set(['review_knowledge','revise_knowledge_draft','create_project','create_tasks','reset_task_claim','update_task_details','set_task_dependencies','preview_archive_project','archive_project','restore_project','upsert_role']);
-const readOnlyTools = new Set(['search_knowledge','get_knowledge','get_acceptance', 'list_tasks', 'list_roles', 'get_role', 'preview_archive_project']);
+const readOnlyTools = new Set(['search_knowledge','get_knowledge','list_tasks', 'list_roles', 'get_role', 'preview_archive_project']);
 
 async function boundedBody(request) {
   const limit = 65536;
