@@ -5,9 +5,9 @@ deployed Workers are separate version baselines.
 
 | Baseline | Confirmed capabilities |
 | --- | --- |
-| [Release v3.3.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.3.0) | Board-managed project Git workflow, signed acceptance, parallel workers without role or project quotas, and a separately deployed Workers/D1 option. |
+| [Release v4.0.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v4.0.0) | Adds project knowledge and local Task Git Explorer. Uses structured verification for completion and follows project instructions for Git operations. |
+| [Previous release v3.3.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.3.0) | Board-managed project Git workflow, signed acceptance, parallel workers without role or project quotas, and a separately deployed Workers/D1 option. |
 | [GitHub main at 70da735](https://github.com/hpigu/AIProjectDashboard/commit/70da735a1195e56c7a9fe2bdfef7000c627d525a) | Git operations follow each project's instructions and the user's authorization. Project knowledge is available. Assignees close tasks with structured verification, and separate TEST tasks can record independent QA. Historical policies and signed records are preserved. [PR #41](https://github.com/hpigu/AIProjectDashboard/pull/41) · [PR #42](https://github.com/hpigu/AIProjectDashboard/pull/42) · [PR #43](https://github.com/hpigu/AIProjectDashboard/pull/43) |
-| [Task Git Explorer integration](task-git-explorer.md) | The Java dashboard adds Git diffs to the main baseline above. Project knowledge keeps migration `V16`; Git Explorer adds `V17`. This is an unreleased worktree. |
 | Deployed Workers/D1 | Check the active Web and MCP versions separately. Use MCP `tools/list` to confirm the tools the deployment exposes. See [deployment acceptance](cloud-rollout.md#上線驗收項目). |
 
 ## Task Git Explorer
@@ -32,7 +32,7 @@ Git is unavailable.
 
 | Area | Current state | Remaining evidence |
 | --- | --- | --- |
-| Release | v3.3.0 publishes Linux x64 and macOS arm64/x64 JARs, a Windows x64 ZIP, and checksums. | Record clean external installations with the current packages. |
+| Release | v4.0.0 publishes Linux x64 and macOS arm64/x64 JARs, a Windows x64 ZIP, and checksums. | Record clean external installations with the current packages. |
 | Windows | The ZIP includes a JDK 21 runtime. CI covers lifecycle and update rollback. | Run the [Windows Sandbox checklist](windows-sandbox-clean-install-checklist.md) against the latest ZIP and record SmartScreen, non-admin startup, shutdown, and data paths. |
 | macOS/Linux | Platform JARs require JDK 21. | Record clean setup against the current release instructions. |
 | Agent clients | Claude Code and Codex CLI paths are documented. Plugin-page updates were tested in Codex and Claude Desktop. | Time the first graphical installation through the first task on a clean client. Record where external users get stuck. |

@@ -71,9 +71,13 @@ unless you explicitly pass `--force` or `-Force`.
 Use assets from one immutable release tag and verify them against that release's
 `ai-project-board-backend-V-SHA256SUMS.txt`.
 
-The latest stable tag is [v3.3.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.3.0).
-Use a plugin from the same tag as the server. GitHub main has a different
-completion flow. See the [version roadmap](roadmap.md) before switching versions.
+The latest stable tag is [v4.0.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v4.0.0).
+Use a plugin from the same tag as the server. When upgrading from v3.3.0,
+back up the database and replace the server and plugin together. v4.0.0 keeps
+historical workflow and signing records. Agents close tasks with structured
+verification results, and Git operations follow the project's instructions.
+Update scripts that call the retired workflow or signed acceptance tools.
+See the [changelog](../CHANGELOG.md#400--2026-12-07).
 
 ### Windows x64
 
@@ -104,8 +108,8 @@ same published release version.
 
 ```bash
 ./install/install.sh \
-  --release-url "https://github.com/hpigu/AIProjectDashboard/releases/download/v3.3.0" \
-  --version 3.3.0
+  --release-url "https://github.com/hpigu/AIProjectDashboard/releases/download/v4.0.0" \
+  --version 4.0.0
 
 ~/.ai-project-board/bin/board start
 ```
@@ -116,10 +120,10 @@ manifest, and SHA-256 before publishing the installation under
 
 ## Connect Codex
 
-The command below matches a v3.3.0 server. For a server built from current main, use `--ref main`.
+The command below matches a v4.0.0 server. For a server built from current main, use `--ref main`.
 
 ```bash
-codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v4.0.0
 codex plugin add ai-project-board@ai-board
 ```
 
@@ -140,7 +144,7 @@ before adding the Git source:
 
 ```bash
 codex plugin marketplace remove ai-board
-codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v4.0.0
 codex plugin add ai-project-board@ai-board
 ```
 
@@ -258,12 +262,12 @@ replace every version value with the same published target version.
 macOS/Linux source or installed server:
 
 ```bash
-bin/board update --version 3.3.0 \
-  --release-url "https://github.com/hpigu/AIProjectDashboard/releases/download/v3.3.0" \
+bin/board update --version 4.0.0 \
+  --release-url "https://github.com/hpigu/AIProjectDashboard/releases/download/v4.0.0" \
   --check
 
-bin/board update --version 3.3.0 \
-  --release-url "https://github.com/hpigu/AIProjectDashboard/releases/download/v3.3.0"
+bin/board update --version 4.0.0 \
+  --release-url "https://github.com/hpigu/AIProjectDashboard/releases/download/v4.0.0"
 ```
 
 Use `~/.ai-project-board/bin/board` instead when installed under the default
@@ -273,9 +277,9 @@ server.
 Windows updates use a downloaded ZIP and checksum list:
 
 ```powershell
-<install-root>\bin\board.ps1 update -Version 3.3.0 `
-  -ReleaseZip C:\path\ai-project-board-backend-windows-x64-3.3.0.zip `
-  -Checksums C:\path\ai-project-board-backend-3.3.0-SHA256SUMS.txt -Check
+<install-root>\bin\board.ps1 update -Version 4.0.0 `
+  -ReleaseZip C:\path\ai-project-board-backend-windows-x64-4.0.0.zip `
+  -Checksums C:\path\ai-project-board-backend-4.0.0-SHA256SUMS.txt -Check
 ```
 
 Remove `-Check` to apply the update. The updater verifies the artifact before

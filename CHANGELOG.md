@@ -5,10 +5,37 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.0.0] — 2026-12-07
+
 ### Added
 
-- Local Java Task Git Explorer for approved Git repositories, commit links, and
-  commit, staged, and working-tree differences.
+- Project knowledge for sharing decisions and troubleshooting across sessions.
+  Agents submit drafts, managers review them, and the dashboard displays approved
+  entries and their sources.
+- Task Git Explorer on local Java dashboards. Link approved repositories and
+  view commit, staged, and working-tree diffs from task details.
+
+### Changed
+
+- Agents continue to claim tasks themselves. Assignees close tasks with
+  structured verification results. Use a separate TEST task for independent QA.
+- Seed only shared role instructions. Existing project role overrides are
+  retained.
+
+### Removed
+
+- Board-managed project Git workflow drafts and owner approvals. Git operations
+  follow each project's instructions and the user's authorization.
+- Mandatory signed acceptance tools, endpoints, and completion gate. Historical
+  policy and acceptance records remain in the database.
+
+### Upgrade
+
+- Upgrade the server and Codex or Claude plugin together to the same release tag.
+- Java/H2 adds migrations V16 for project knowledge and V17 for Task Git
+  Explorer. Workers/D1 adds project knowledge through its separate migration.
+- Git Explorer runs on local Java with Git 2.31 or later and explicit repository
+  authorization. Workers report local Git as unavailable.
 
 ## [3.3.0] — 2026-11-26
 
@@ -105,7 +132,8 @@ This version was not tagged and has no release assets.
 - Fixed backup retention ordering, Java detection with `JAVA_TOOL_OPTIONS`, paths
   containing spaces, and terminal hangup handling.
 
-[Unreleased]: https://github.com/hpigu/AIProjectDashboard/compare/v3.3.0...HEAD
+[Unreleased]: https://github.com/hpigu/AIProjectDashboard/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/hpigu/AIProjectDashboard/compare/v3.3.0...v4.0.0
 [3.3.0]: https://github.com/hpigu/AIProjectDashboard/compare/v3.2.1...v3.3.0
 [3.2.1]: https://github.com/hpigu/AIProjectDashboard/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/hpigu/AIProjectDashboard/compare/v3.1.0...v3.2.0
