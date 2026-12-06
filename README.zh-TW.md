@@ -79,10 +79,10 @@ JDK 21。完整流程見 [安裝與更新](docs/installation.md)。
 
 ## 連接 Codex
 
-下例配合正式版 v3.3.0。從目前 GitHub main 建置伺服器時，請用 `--ref main`。
+下例配合正式版 v4.0.0。從目前 GitHub main 建置伺服器時，請用 `--ref main`。
 
 ```bash
-codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v4.0.0
 codex plugin add ai-project-board@ai-board
 ```
 

@@ -2,7 +2,7 @@
 
 在 Java 本機看板開啟任務詳情，展開「Git 異動」，即可檢視已關聯的儲存庫和實際程式碼差異。看板只讀取本機資料，可在離線環境使用。
 
-## 整合狀態
+## 資料庫升級
 
 Java 會依 Flyway 編號套用資料表變更。整合版保留 main 的
 `V16__project_knowledge.sql`，並以 `V17__task_git_explorer.sql` 建立 Git 關聯。

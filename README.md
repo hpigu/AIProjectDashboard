@@ -104,10 +104,10 @@ configure the client integration.
 
 ### Codex plugin
 
-The example uses the published v3.3.0 server. Use `--ref main` for a server built from current main.
+The example uses the published v4.0.0 server. Use `--ref main` for a server built from current main.
 
 ```bash
-codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v4.0.0
 codex plugin add ai-project-board@ai-board
 ```
 
