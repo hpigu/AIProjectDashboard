@@ -55,8 +55,10 @@ export function createHandler({ serviceFactory = env => new BoardService(env.DB,
         response = problem(403, 'forbidden_route');
       } else {
         const path = url.pathname;
-        const service = path === '/api/runtime-config' ? null : serviceFactory(env);
-        if (path === '/api/runtime-config') response = runtimeConfig(env, url.origin);
+        const localGit = /^\/api\/tasks\/[1-9]\d*\/git(?:\/diff)?$/.test(path);
+        const service = path === '/api/runtime-config' || localGit ? null : serviceFactory(env);
+        if (localGit) response = problem(501, 'LOCAL_GIT_UNAVAILABLE');
+        else if (path === '/api/runtime-config') response = runtimeConfig(env, url.origin);
         else if (path === '/api/events') response = request.method === 'HEAD' ? new Response(null) : await eventStream(request, service, streamOptions);
         else if (path === '/api/projects') response = Response.json(await service.listProjects(url.searchParams), { headers: { 'X-Board-Runtime': 'workers' } });
         else if (path === '/api/roles') response = Response.json(await service.listRoles(url.searchParams.get('projectName')));

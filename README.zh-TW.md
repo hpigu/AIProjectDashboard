@@ -9,6 +9,7 @@
 [最新版本](https://github.com/hpigu/AIProjectDashboard/releases/latest) ·
 [安裝指南](docs/installation.md) ·
 [MCP 工具參考](docs/mcp-tools.md) ·
+[任務 Git Explorer](docs/task-git-explorer.md) ·
 [任務驗證與結案](docs/acceptance-protocol.md) ·
 [管理授權](docs/authorization-boundaries.md) ·
 [備份與還原](docs/backup-recovery.md)
@@ -71,15 +72,17 @@ cd AIProjectDashboard
 
 啟動就緒後開啟 <http://127.0.0.1:8080>。
 
-[`v3.2.1`](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
+[最新正式版](https://github.com/hpigu/AIProjectDashboard/releases/latest)
 也提供 Linux x64、macOS arm64／x64 JAR、Windows x64 ZIP 與
 `SHA256SUMS.txt`。Windows ZIP 內含 Java runtime；macOS／Linux 需對應架構的
 JDK 21。完整流程見 [安裝與更新](docs/installation.md)。
 
 ## 連接 Codex
 
+下例配合正式版 v3.3.0。從目前 GitHub main 建置伺服器時，請用 `--ref main`。
+
 ```bash
-codex plugin marketplace add hpigu/AIProjectDashboard --ref main
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
 codex plugin add ai-project-board@ai-board
 ```
 

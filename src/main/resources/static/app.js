@@ -107,7 +107,11 @@ async function fetchJson(url, options) {
   else upstream?.addEventListener('abort', cancel, { once: true });
   try {
     const res = await fetch(url, { ...options, signal: controller.signal });
-    if (!res.ok) throw new Error(t('error.apiError', { status: res.status, url }));
+    if (!res.ok) {
+      const error = new Error(t('error.apiError', { status: res.status, url }));
+      error.status = res.status;
+      throw error;
+    }
     if (typeof url === 'string' && url.split('?')[0] === '/api/projects'
         && res.headers.get('X-Board-Runtime') === 'workers') loadRuntimeMcpConfig();
     return await res.json();
@@ -501,7 +505,7 @@ const ProjectKnowledge = {
 };
 
 const LevelTwo = {
-  components: { ProjectKnowledge, StatusBar },
+  components: { ProjectKnowledge, StatusBar, GitExplorer },
   props: ['projectId', 'projects', 'projectSummary'],
   emits: ['back', 'jump'],
   data() {
@@ -955,7 +959,7 @@ const LevelTwo = {
       const panel = this.$refs.detailPanel;
       if (!panel) return;
       const focusable = Array.from(panel.querySelectorAll(
-        'button:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])'
+        'button:not([disabled]), select:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])'
       ));
       if (!focusable.length) return;
       const first = focusable[0];
@@ -1272,6 +1276,8 @@ const LevelTwo = {
             </div>
             <p v-else class="detail-empty">{{ t('levelTwo.none') }}</p>
           </section>
+
+          <git-explorer :key="detail.id" :task-id="detail.id"></git-explorer>
 
           <section v-if="detail.completionEvidence" class="detail-section detail-evidence">
             <div class="section-title-row">

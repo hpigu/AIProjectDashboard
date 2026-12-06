@@ -23,8 +23,9 @@
 2. web 全路由（含靜態檔）需經 Access 登入及 MFA，Worker 另驗證 JWT 的簽章、
    issuer、audience、期限與唯一 owner email。
 3. MCP 需獨立裝置 Bearer，匿名、錯誤憑證、Origin 與非 MCP 路徑均拒絕。
-4. 驗證實際 Codex 與 Claude Code 連線、16 個工具、讀寫、併發單贏、相依等待、
-   claim token 所有權、完成證據與 Worker 重新發布後的資料保留。
+4. 分別驗證 Codex 與 Claude Code 連線，使用 MCP `tools/list` 核對該部署的工具名稱
+   和存取範圍，再檢查讀寫、併發單贏、相依等待、claim token 所有權、結案方式及
+   重新發布後的資料保留。Web 與 MCP 的部署版本需分別確認。見[版本路線圖](roadmap.md)。
 5. 瀏覽器不重新整理即可看到遠端 MCP 造成的任務狀態變更，重連後仍與資料庫一致。
 6. 確認使用 Free，避免付費附加產品，另安排 CPU/配額量測、離機備份與隔離還原。
 

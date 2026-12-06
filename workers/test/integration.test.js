@@ -24,6 +24,10 @@ const deviceHashes = {
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const key = { ...publicKey.export({ format: 'jwk' }), kid: 'integration-key', alg: 'RS256', use: 'sig' };
 const owner = 'owner@example.test';
+const localGitTools = new Set([
+  'register_local_git_repository', 'list_local_git_repositories', 'link_task_git_repository',
+  'link_task_git_commit', 'get_task_git_references',
+]);
 
 function assertion(overrides = {}) {
   const now = Math.floor(Date.now() / 1000);
@@ -87,7 +91,7 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
               CLOUDFLARE_ACCESS_TEAM: 'test-team', CLOUDFLARE_ACCESS_AUD: 'integration-audience',
               OWNER_EMAIL: owner }, serviceBindings: { ASSETS: async request => {
                 const path = new URL(request.url).pathname;
-                if (!['/', '/index.html', '/app.js', '/live-updates.js', '/tokens.css'].includes(path)) return new Response('', { status: 404 });
+                if (!['/', '/index.html', '/app.js', '/live-updates.js', '/git-explorer.js', '/tokens.css'].includes(path)) return new Response('', { status: 404 });
                 return new Response(await readFile(new URL('src/main/resources/static' +
                   (path === '/' ? '/index.html' : path), projectRoot)), {
                   headers: { 'content-type': path.endsWith('.js') ? 'application/javascript' : 'text/html' }
@@ -135,7 +139,8 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
           expected.push(...[...source.matchAll(/@Tool\(name\s*=\s*"([a-z_]+)"/g)].map(m => m[1]));
         }
       }
-      assert.deepEqual(tools.map(x => x.name).sort(), expected.sort());
+      assert.ok([...localGitTools].every(name => expected.includes(name)));
+      assert.deepEqual(tools.map(x => x.name).sort(), expected.filter(name => !localGitTools.has(name)).sort());
       for (const path of ['/', '/app.js', '/live-updates.js', '/api/projects', '/api/events']) {
         assert.equal((await web.fetch('https://web.example.test' + path)).status, 401);
       }
@@ -143,6 +148,12 @@ test('real Workers runtime: MCP SDK, D1 atomicity, authenticated UI/SSE, persist
       assert.equal(certRequests, 1, 'Certificate cache avoids per-asset upstream fetches');
       assert.equal((await browser('/app.js')).status, 200);
       assert.equal((await browser('/live-updates.js')).status, 200);
+      assert.equal((await browser('/git-explorer.js')).status, 200);
+      for (const path of ['/api/tasks/1/git', '/api/tasks/1/git/diff?repositoryId=1&source=WORKING']) {
+        const response = await browser(path);
+        assert.equal(response.status, 501);
+        assert.deepEqual(await response.json(), { error: 'LOCAL_GIT_UNAVAILABLE' });
+      }
       assert.equal((await browser('/api/projects', assertion({ email: 'other@example.test' }))).status, 401);
       assert.equal((await browser('/api/projects', assertion({ aud: ['wrong-app'] }))).status, 401);
       assert.equal((await browser('/api/projects', assertion({ exp: 1 }))).status, 401);

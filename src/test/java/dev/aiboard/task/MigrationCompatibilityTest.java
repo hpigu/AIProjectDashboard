@@ -19,6 +19,40 @@ class MigrationCompatibilityTest {
     Path tempDir;
 
     @Test
+    void v16DatabaseKeepsProjectKnowledgeWhenGitExplorerIsAdded() throws Exception {
+        String url = "jdbc:h2:file:" + tempDir.resolve("knowledge-to-git") + ";DB_CLOSE_ON_EXIT=FALSE";
+        Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
+                .target("16").load().migrate();
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var statement = connection.createStatement()) {
+            statement.execute("""
+                    INSERT INTO project (id, name, normalized_name, created_at, updated_at)
+                    VALUES (1, 'Known project', 'known project', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """);
+            statement.execute("""
+                    INSERT INTO project_knowledge (project_id, kind, title, content, created_by, created_at, status)
+                    VALUES (1, 'DECISION', 'Existing decision', 'Preserve this', 'Fixture', CURRENT_TIMESTAMP, 'ACTIVE')
+                    """);
+        }
+
+        var upgraded = Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration").load();
+        assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("17");
+        try (var connection = DriverManager.getConnection(url, "sa", "");
+             var statement = connection.createStatement()) {
+            try (var rows = statement.executeQuery("SELECT content, status FROM project_knowledge WHERE project_id = 1")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString("content")).isEqualTo("Preserve this");
+                assertThat(rows.getString("status")).isEqualTo("ACTIVE");
+            }
+            try (var rows = statement.executeQuery("SELECT COUNT(*) FROM local_git_repository")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isZero();
+            }
+        }
+    }
+
+    @Test
     void oldV9DatabaseMigratesToLatestAndGainsTaskHistoryIndex() throws Exception {
         String url = "jdbc:h2:mem:legacy-v9-to-v11;DB_CLOSE_DELAY=-1";
         Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")

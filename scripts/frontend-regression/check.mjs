@@ -785,12 +785,156 @@ async function checkDelayedStatusDoesNotDuplicateCounts(session) {
   });
 }
 
+// Isolate presentation/error edge cases from Git itself. The local Git E2E fixture
+// separately exercises the dashboard against an isolated Java server and real commits.
+async function checkGitExplorerPresentation(session) {
+  const commitSha = 'a'.repeat(40);
+  const renamePatch = [
+    'diff --git a/old b/new',
+    '@@ -10,4 +20,3 @@',
+    ' same',
+    '-previous alpha',
+    '-previous beta',
+    '+<strong>literal markup</strong>' + ' long'.repeat(50),
+    ' ending',
+  ].join('\n');
+  const longPatch = '@@ -0,0 +1,220 @@\n' + Array.from({ length: 220 }, (_, i) => '+line ' + (i + 1)).join('\n');
+  const detail = { id: 51, title: 'Git UI fixture', status: 'DONE', category: 'BACKEND',
+    description: 'Fixture task', prerequisites: [], downstreamTasks: [], history: [] };
+  const metadata = {
+    legacyCommitRef: 'older-completion-ref',
+    evidenceRefs: ['older-completion-ref', 'earliest-completion-ref'],
+    repositories: [{
+      id: 303, name: 'UI fixture repository', status: 'AVAILABLE',
+      linkedBranch: 'task-branch', linkedWorktree: 'second',
+      commits: [{ sha: commitSha, verified: true, message: 'Rename', branch: 'retired', branchStatus: 'MISSING' }],
+      worktrees: [{ id: 'primary', branch: 'main', current: true }, { id: 'second', branch: 'fixes' }],
+    }],
+  };
+  const result = {
+    truncated: true,
+    files: [
+      { path: '中文改名.txt', oldPath: '中文舊名.txt', status: 'RENAMED', additions: 1, deletions: 2, patch: renamePatch },
+      { path: 'data.bin', status: 'ADDED', binary: true },
+      { path: 'large.txt', status: 'ADDED', additions: 220, deletions: 0, patch: longPatch },
+    ],
+  };
+  const source = `(() => {
+    const originalFetch = window.fetch;
+    const task = ${JSON.stringify(detail)};
+    const cloudTask = { ...task, id: 52, title: 'Workers UI fixture' };
+    window.gitRequests = [];
+    window.EventSource = class extends EventTarget { close() {} };
+    window.fetch = (url, options) => {
+      const [path, query] = String(url).split('?');
+      if (path === '/api/projects') return Promise.resolve(Response.json([{ id: 997, name: 'Git fixture', status: 'ACTIVE', total: 2, counts: { TODO: 0, IN_PROGRESS: 0, BLOCKED: 0, DONE: 2 } }]));
+      if (path === '/api/projects/997/board') return Promise.resolve(Response.json({ name: 'Git fixture', columns: { TODO: [], IN_PROGRESS: [], BLOCKED: [], DONE: [task, cloudTask] } }));
+      if (path === '/api/projects/997/tasks/51') return Promise.resolve(Response.json(task));
+      if (path === '/api/projects/997/tasks/52') return Promise.resolve(Response.json(cloudTask));
+      if (path.endsWith('/acceptance')) return Promise.resolve(Response.json({ canClose: false, passedCases: [], blockers: [], events: [] }));
+      if (path === '/api/tasks/52/git') return Promise.resolve(Response.json({ error: 'LOCAL_GIT_UNAVAILABLE' }, { status: 501 }));
+      if (path === '/api/tasks/51/git') return Promise.resolve(Response.json(${JSON.stringify(metadata)}));
+      if (path === '/api/tasks/51/git/diff') {
+        window.gitRequests.push(query);
+        const params = new URLSearchParams(query);
+        if (params.get('source') === 'STAGED') {
+          return new Promise(resolve => setTimeout(() => resolve(Response.json({ files: [{ path: 'Old response' }] })), 450));
+        }
+        if (params.get('source') === 'WORKING') {
+          return Promise.resolve(Response.json({ files: [], untracked: ['untracked.txt'], truncated: false }));
+        }
+        return Promise.resolve(Response.json(${JSON.stringify(result)}));
+      }
+      return originalFetch(url, options);
+    };
+  })();`;
+  const { identifier } = await session.send('Page.addScriptToEvaluateOnNewDocument', { source });
+  async function click(selector) {
+    await session.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  }
+  async function select(selector, value) {
+    await session.eval(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  }
+  try {
+    for (const [width, height] of [[1440, 900], [375, 812], [812, 375]]) {
+      await session.setViewport(width, height);
+      await session.navigate(`${baseUrl}/index.html?project=997`);
+      await waitForPage(session, "document.querySelectorAll('.task-card').length === 2");
+      await click('.task-card');
+      await waitForPage(session, "document.querySelector('.git-explorer-toggle')");
+      await click('.git-explorer-toggle');
+      await waitForPage(session, "document.querySelector('.git-patch-unified')");
+      const code = await session.eval(`(() => {
+        const explorer = document.querySelector('.git-explorer');
+        const pane = explorer.querySelector('.git-patch-pane');
+        return {
+          literal: pane.textContent.includes('<strong>literal markup</strong>') && !pane.querySelector('strong'),
+          scrollable: pane.scrollWidth > pane.clientWidth,
+          contained: document.documentElement.scrollWidth === document.documentElement.clientWidth
+            && document.querySelector('.detail-drawer').scrollWidth === document.querySelector('.detail-drawer').clientWidth,
+          rename: explorer.querySelector('.git-file-list').textContent.includes('中文舊名.txt → 中文改名.txt'),
+          truncated: explorer.querySelector('[role="status"]').textContent.includes(window.__i18n.t('git.truncated')),
+          deletedBranch: explorer.querySelector('.git-ref-info').textContent.includes(window.__i18n.t('git.branchMissing')),
+          taskBranch: explorer.querySelector('.git-ref-info').textContent.includes('task-branch'),
+          historicalRefs: explorer.querySelectorAll('.git-history-refs li').length === 2,
+        };
+      })()`);
+      if (Object.values(code).some(value => !value)) throw new Error(`Unified Diff (${width}px): ${JSON.stringify(code)}`);
+      await click('.git-layout button:nth-child(2)');
+      const paired = await session.eval(`(() => {
+        const before = document.querySelector('.git-patch-before').children;
+        const after = document.querySelector('.git-patch-after').children;
+        return before.length === after.length &&
+          before[2].textContent.includes('11') && before[2].textContent.includes('previous alpha') &&
+          after[2].textContent.includes('21') && after[2].textContent.includes('literal markup') &&
+          before[3].textContent.includes('12') && after[3].classList.contains('git-line-spacer') &&
+          before[4].textContent.includes('13') && after[4].textContent.includes('22');
+      })()`);
+      if (!paired) throw new Error(`Side-by-side Diff 行號或對齊錯誤（${width}px）`);
+
+      await click('.git-file-list li:nth-child(2) button');
+      await waitForPage(session, "document.querySelector('.git-explorer').textContent.includes(window.__i18n.t('git.binaryNoPatch'))");
+      await click('.git-file-list li:nth-child(3) button');
+      await waitForPage(session, "document.querySelectorAll('.git-patch-after .git-line-added').length === 199");
+      await click('.git-patch-pagination button');
+      await waitForPage(session, "document.querySelectorAll('.git-patch-after .git-line-added').length === 220");
+
+      await select('.git-source', 'STAGED');
+      await waitForPage(session, "window.gitRequests.some(query => query.includes('source=STAGED') && query.includes('worktreeId=second'))");
+      await select('.git-source', 'WORKING');
+      await select('.git-worktree', 'primary');
+      await waitForPage(session, "document.querySelector('.git-untracked')?.textContent.includes('untracked.txt') && window.gitRequests.some(query => query.includes('source=WORKING') && query.includes('worktreeId=primary'))");
+      await sleep(475);
+      if (await session.eval("document.querySelector('.git-explorer').textContent.includes('Old response')")) {
+        throw new Error('較舊的 Staged 回應覆蓋 Working tree 異動');
+      }
+      if (await session.eval("window.gitRequests.some(query => query.includes('source=WORKING') && query.includes('worktreeId=second'))")) {
+        throw new Error('快速切換來源與 Worktree 應合併成最新的 Git 查詢');
+      }
+
+      await click('.detail-close');
+      await waitForPage(session, "!document.querySelector('.detail-drawer')");
+      await click('.task-card:nth-child(2)');
+      await waitForPage(session, "document.querySelector('.git-explorer-toggle')");
+      await click('.git-explorer-toggle');
+      await waitForPage(session, "document.querySelector('.git-error')?.textContent.includes(window.__i18n.t('git.unsupported'))");
+    }
+  } finally {
+    await session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  }
+}
+
 async function main() {
   console.log(`目標: ${baseUrl}（CDP port ${cdpPort}）\n`);
   const session = await newCdpSession(cdpPort);
   try {
     await check('知識庫搜尋、延遲載入全文、純文字顯示與來源任務', () => checkKnowledgeBrowser(session));
     await check('多 Worker 顯示、篩選與事件合併', () => checkMultipleWorkers(session));
+    await check('Git Diff 分欄、截斷、切換來源與 Workers 降級', () => checkGitExplorerPresentation(session));
     await check('SSE 中斷時定期更新，重連後重新同步', () => checkSseRecovery(session));
     await check('重連、封存與還原刷新專案清單', () => checkProjectListReconnect(session));
     await check('任務編輯刷新看板、相依圖與已開啟的詳情', () => checkTaskEditRefreshesBoard(session));
