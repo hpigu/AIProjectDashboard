@@ -10,6 +10,7 @@ Share project decisions and troubleshooting notes across sessions through the [p
 [Latest release](https://github.com/hpigu/AIProjectDashboard/releases/latest) ·
 [Installation guide](docs/installation.md) ·
 [MCP tools](docs/mcp-tools.md) ·
+[Task Git Explorer](docs/task-git-explorer.md) ·
 [Task completion](docs/acceptance-protocol.md) ·
 [Authorization boundaries](docs/authorization-boundaries.md) ·
 [Backup and recovery](docs/backup-recovery.md)
@@ -103,8 +104,10 @@ configure the client integration.
 
 ### Codex plugin
 
+The example uses the published v3.3.0 server. Use `--ref main` for a server built from current main.
+
 ```bash
-codex plugin marketplace add hpigu/AIProjectDashboard --ref main
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
 codex plugin add ai-project-board@ai-board
 ```
 
@@ -198,9 +201,9 @@ resource conflicts. See [Agent roles](docs/agent-roles.md).
 | `block_task` | Record a structured blocker and related tasks |
 | `complete_task` | Finish with a summary and verification evidence |
 
-The server currently exposes 16 tools, including leader-only recovery, role,
-editing, and archive operations. Their schemas and state transitions are in
-[docs/mcp-tools.md](docs/mcp-tools.md).
+Use MCP `tools/list` to confirm the connected server's tools.
+See [MCP schemas and state transitions](docs/mcp-tools.md) and the
+[version roadmap](docs/roadmap.md).
 
 ## Safety model
 

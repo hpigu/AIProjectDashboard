@@ -71,10 +71,9 @@ unless you explicitly pass `--force` or `-Force`.
 Use assets from one immutable release tag and verify them against that release's
 `ai-project-board-backend-V-SHA256SUMS.txt`.
 
-The source checkout includes management authorization. The published [v3.2.1 release](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
-predates management authorization. Follow its [server installation instructions](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/docs/installation.md#L7-L103), then use the
-[v3.2.1 MCP-only connection](https://github.com/hpigu/AIProjectDashboard/blob/v3.2.1/README.md#L175-L194)
-to create your first card. Use the plugin version matching your server.
+The latest stable tag is [v3.3.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.3.0).
+Use a plugin from the same tag as the server. GitHub main has a different
+completion flow. See the [version roadmap](roadmap.md) before switching versions.
 
 ### Windows x64
 
@@ -117,10 +116,10 @@ manifest, and SHA-256 before publishing the installation under
 
 ## Connect Codex
 
-Install the Git marketplace and plugin:
+The command below matches a v3.3.0 server. For a server built from current main, use `--ref main`.
 
 ```bash
-codex plugin marketplace add hpigu/AIProjectDashboard --ref main
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
 codex plugin add ai-project-board@ai-board
 ```
 
@@ -141,7 +140,7 @@ before adding the Git source:
 
 ```bash
 codex plugin marketplace remove ai-board
-codex plugin marketplace add hpigu/AIProjectDashboard --ref main
+codex plugin marketplace add hpigu/AIProjectDashboard --ref v3.3.0
 codex plugin add ai-project-board@ai-board
 ```
 

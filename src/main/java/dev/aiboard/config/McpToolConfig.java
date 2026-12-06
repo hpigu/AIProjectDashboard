@@ -11,6 +11,7 @@ import dev.aiboard.mcp.RoleTools;
 import dev.aiboard.mcp.TaskBlockTools;
 import dev.aiboard.mcp.TaskCompleteTools;
 import dev.aiboard.mcp.TaskEditTools;
+import dev.aiboard.mcp.TaskGitTools;
 
 @Configuration
 public class McpToolConfig {
@@ -23,10 +24,11 @@ public class McpToolConfig {
                                                                   TaskBlockTools taskBlockTools,
                                                                   TaskCompleteTools taskCompleteTools,
                                                                   TaskEditTools taskEditTools,
-                                                                  KnowledgeTools knowledgeTools) {
+                                                                  KnowledgeTools knowledgeTools,
+                                                                  TaskGitTools taskGitTools) {
         return MethodToolCallbackProvider.builder()
                 .toolObjects(projectBoardTools, projectArchiveTools, roleTools, taskBlockTools, taskCompleteTools,
-                        taskEditTools, knowledgeTools)
+                        taskEditTools, knowledgeTools, taskGitTools)
                 .build();
     }
 }

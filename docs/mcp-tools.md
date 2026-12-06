@@ -42,7 +42,23 @@ with that ID, the revision just read and status ACTIVE. Session B searches the s
 project for the test name and fetches the matching detail. After retirement the
 entry disappears from the default search. Publish a corrected finding as a new draft.
 
+## Task Git Explorer (local Java)
+
+| Tool | Purpose |
+|---|---|
+| `register_local_git_repository(projectId, repositoryKey, name)` | Register a server-approved working directory by alias. Management authorization required. |
+| `list_local_git_repositories(projectId)` | List repository IDs, display names and availability for a project. |
+| `link_task_git_repository(taskId, repositoryId, branch?, worktreeId?)` | Associate a task with a registered repository in the same project and optionally set branch context and the default worktree. Management authorization required. |
+| `link_task_git_commit(taskId, repositoryId, sha, branch?, worktreeId?)` | Associate another immutable commit version with the task. Management authorization required. |
+| `get_task_git_references(taskId)` | Read linked repositories, worktrees and verified or unverified commit references. |
+
+The Git tools are available on the integrated Java build. Workers can continue
+reporting commit references through the existing lifecycle tools. Repository
+authorization and browser usage are in the [Task Git Explorer guide](task-git-explorer.md).
+
 ## Worker lifecycle
+
+Workers claim the next eligible task themselves through MCP. Task order and prerequisites determine eligibility.
 
 | Tool | Purpose |
 |---|---|
@@ -173,6 +189,8 @@ runtime tool list.
 | `GET /api/projects/{id}/tasks/{taskId}` | Task detail |
 | `GET /api/projects/{id}/tasks/{taskId}/history` | Status history, blocker data, and completion evidence |
 | `GET /api/projects/{id}/tasks/{taskId}/acceptance` | Versioned acceptance summary, blockers, digests, and signed event history |
+| `GET /api/tasks/{taskId}/git` | Linked local repositories, worktrees and commit references (Java) |
+| `GET /api/tasks/{taskId}/git/diff` | Bounded, read-only commit, index or working-tree diff (Java) |
 | `GET /api/roles` | Role instructions; accepts `projectName` |
 | `GET /api/events` | Server-sent task and project events |
 | `GET /api/health` | Version, commit, registered tools, and start time |

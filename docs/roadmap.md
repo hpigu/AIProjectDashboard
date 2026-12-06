@@ -1,82 +1,63 @@
 # Product roadmap
 
-Last updated: 2026-08-13
-Current release: [`v3.2.1`](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.2.1)
+Last checked on 2026-12-07. The release, GitHub main, local working copy, and
+deployed Workers are separate version baselines.
 
-This roadmap tracks current product decisions. Released changes belong in
-[`CHANGELOG.md`](../CHANGELOG.md); implementation history remains in git.
+| Baseline | Confirmed capabilities |
+| --- | --- |
+| [Release v3.3.0](https://github.com/hpigu/AIProjectDashboard/releases/tag/v3.3.0) | Board-managed project Git workflow, signed acceptance, parallel workers without role or project quotas, and a separately deployed Workers/D1 option. |
+| [GitHub main at 70da735](https://github.com/hpigu/AIProjectDashboard/commit/70da735a1195e56c7a9fe2bdfef7000c627d525a) | Git operations follow each project's instructions and the user's authorization. Project knowledge is available. Assignees close tasks with structured verification, and separate TEST tasks can record independent QA. Historical policies and signed records are preserved. [PR #41](https://github.com/hpigu/AIProjectDashboard/pull/41) · [PR #42](https://github.com/hpigu/AIProjectDashboard/pull/42) · [PR #43](https://github.com/hpigu/AIProjectDashboard/pull/43) |
+| [Task Git Explorer integration](task-git-explorer.md) | The Java dashboard adds Git diffs to the main baseline above. Project knowledge keeps migration `V16`; Git Explorer adds `V17`. This is an unreleased worktree. |
+| Deployed Workers/D1 | Check the active Web and MCP versions separately. Use MCP `tools/list` to confirm the tools the deployment exposes. See [deployment acceptance](cloud-rollout.md#上線驗收項目). |
 
-## Product direction
+## Task Git Explorer
 
-AI Project Board is a local coordination layer for developers running multiple
-Claude Code or Codex sessions. Its core promise is narrow:
+Java can inspect approved local repositories from task details. Workers continue
+to provide shared task and knowledge data. Their Git routes report that local
+Git is unavailable.
 
-- prevent two agents from receiving the same task;
-- enforce task prerequisites before dispatch;
-- preserve structured blockers and completion evidence;
-- show cross-project progress without requiring a hosted account.
+## Existing coordination and navigation
 
-It is not intended to replace a general-purpose human project-management suite.
+- Agents claim the next eligible task for their project and category using
+  `claim_next_task`. The board applies task order and prerequisite checks, and
+  the claim token protects ownership. Routine claiming requires no manual task
+  assignment. See the [claiming contract](mcp-tools.md#worker-lifecycle).
+- The home page already has a shortcut to show projects with blockers. Each
+  project has a **Claimable** filter and a dependency graph. Project knowledge
+  has its own tab in GitHub main. Managers can find drafts by searching project
+  knowledge with `status=DRAFT`. See the [main dashboard](https://github.com/hpigu/AIProjectDashboard/blob/70da735a1195e56c7a9fe2bdfef7000c627d525a/src/main/resources/static/app.js#L240)
+  and [knowledge tools](https://github.com/hpigu/AIProjectDashboard/blob/70da735a1195e56c7a9fe2bdfef7000c627d525a/docs/mcp-tools.md#project-knowledge).
 
-## Current priorities
+## Delivery and validation
 
-| Priority | Outcome | Completion signal |
-|---|---|---|
-| P0 | Improve discovery | English repository homepage, accurate GitHub description and topics, and a demo that shows concurrent claiming, dependency release, blockers, and evidence |
-| P0 | Shorten first-time setup | A new user can install the server, connect one supported agent, and create the first task without reading internal release documentation |
-| P0 | Validate the Windows bundle | Run the `v3.2.1` ZIP in Windows Sandbox and record SmartScreen, non-admin, startup, shutdown, and data-location results |
-| P0 | Observe external users | At least five non-authors attempt the setup; record time-to-first-card and the step where each person stops |
-
-Feature work that does not improve one of these outcomes waits until the first
-external setup results are available.
-
-## Delivery status
-
-| Area | Current state | Known gap |
-|---|---|---|
-| Release | `v3.2.1` publishes Linux x64, macOS arm64/x64 JARs, a Windows x64 ZIP, and `SHA256SUMS.txt` | Release downloads have not yet produced verified external installs |
-| Windows | ZIP includes a JDK 21 jlink runtime; CI checks lifecycle and update rollback | Windows Sandbox validation is still pending |
-| macOS/Linux | Platform JARs are published | JDK 21 is required; `install/install.sh` is not distributed as a standalone release asset |
-| Agent clients | Claude Code and Codex CLI paths are documented; plugin-page updates were validated in Codex and Claude Desktop | Clean first-time desktop GUI installation still needs an external-user test |
-| Language | The web UI supports English and Traditional Chinese | MCP descriptions, role instructions, CLI output, and most errors remain primarily Traditional Chinese |
+| Area | Current state | Remaining evidence |
+| --- | --- | --- |
+| Release | v3.3.0 publishes Linux x64 and macOS arm64/x64 JARs, a Windows x64 ZIP, and checksums. | Record clean external installations with the current packages. |
+| Windows | The ZIP includes a JDK 21 runtime. CI covers lifecycle and update rollback. | Run the [Windows Sandbox checklist](windows-sandbox-clean-install-checklist.md) against the latest ZIP and record SmartScreen, non-admin startup, shutdown, and data paths. |
+| macOS/Linux | Platform JARs require JDK 21. | Record clean setup against the current release instructions. |
+| Agent clients | Claude Code and Codex CLI paths are documented. Plugin-page updates were tested in Codex and Claude Desktop. | Time the first graphical installation through the first task on a clean client. Record where external users get stuck. |
+| Language | The browser supports English and Traditional Chinese. | MCP descriptions, role instructions, CLI output, and most errors remain primarily Traditional Chinese. |
+| CI | Java, Workers, and Chrome regression suites are in use. | Treat each result as evidence for its tested revision and environment. |
 
 ## Deferred work
 
-These items need evidence before implementation.
+Prioritize individual capabilities when actual usage shows a gap.
 
-| Item | Start when |
-|---|---|
-| Project deletion | Users repeatedly need to remove test projects; require archive-before-delete and audit coverage |
-| Export/import | A user needs to move data between machines or analyse it outside H2 |
-| Cross-project attention view | A user actively runs more than three projects and misses blocked work |
-| Cycle-time and throughput reports | Users ask for delivery-time or role-throughput analysis |
-| Priority, due date, estimate, labels | `sort_order` and dependencies are insufficient for real projects |
-| Webhooks | Desktop notifications do not reach the person responsible for blockers |
-| Static analysis and coverage gates | A second contributor begins submitting changes regularly |
-| CI browser regression suite | The frontend has another regression not caught by the current checks |
+- Archive-before-delete with audit coverage if users frequently need permanent project deletion.
+- Export/import if users need to move or analyze board data outside its current backend.
+- Cycle-time and throughput reports if users need delivery or role measurements.
+- Priority, dates, estimates, and labels if task order and dependencies are insufficient.
+- Webhooks if current notifications fail to reach the person responsible for a blocker.
+- Static analysis and coverage gates when contributor volume justifies them.
 
-## Engineering debt
+## Product boundaries
 
-- Several services cross package boundaries through repositories. Revisit the
-  aggregate boundary before the task and project packages grow further.
-- `TaskEditTools` and `TaskBlockTools` lack direct MCP adapter tests. Add them
-  when either adapter changes.
+The board coordinates coding agents through atomic claims, prerequisites,
+structured blockers, and completion evidence. MCP handles writes and the browser
+uses read-only REST and SSE. Local H2 and Workers/D1 each have their own backups,
+upgrades, and restore procedures.
 
-## Explicit non-goals
-
-- Public or multi-tenant hosting without server-side authentication.
-- Horizontal scaling of the in-process SSE registry.
-- Docker packaging while the supported lifecycle, backup, and recovery model is
-  host-process based.
-- Background or implicit updates. Server and plugin updates remain explicit.
-- A second general write API. MCP remains the only write surface; REST stays
-  read-only.
-
-## Manual validation still required
-
-- Follow [`windows-sandbox-clean-install-checklist.md`](windows-sandbox-clean-install-checklist.md)
-  with the published `v3.2.1` ZIP and fill in its validation record.
-- Test the documented Codex Git marketplace flow from an environment that has
-  never installed the local marketplace.
-- Ask external testers to stop at the first unclear or failing step instead of
-  helping them through it; that step is the product evidence.
+Public multi-tenant hosting, horizontal scaling of the Java SSE registry, and
+implicit server or plugin updates remain outside the supported scope. Docker
+packaging remains deferred while the supported lifecycle, backup, and recovery
+procedures are host-process based.

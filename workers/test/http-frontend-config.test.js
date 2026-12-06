@@ -5,6 +5,8 @@ import vm from 'node:vm';
 
 const source = await readFile(new URL('../../src/main/resources/static/app.js', import.meta.url), 'utf8');
 
+const gitSource = await readFile(new URL('../../src/main/resources/static/git-explorer.js', import.meta.url), 'utf8');
+
 function frontend({ origin = 'http://127.0.0.1:8091', fetch: fetchResponse } = {}) {
   const copied = [];
   const context = vm.createContext({
@@ -22,6 +24,7 @@ function frontend({ origin = 'http://127.0.0.1:8091', fetch: fetchResponse } = {
       createApp: () => ({ config: { globalProperties: {} }, mount() {} }),
     },
   });
+  vm.runInContext(gitSource, context);
   vm.runInContext(source, context);
   const evaluate = code => vm.runInContext(code, context);
   const component = evaluate('LevelOne');

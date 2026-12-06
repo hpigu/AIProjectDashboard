@@ -68,7 +68,9 @@ class McpProtocolE2ETest {
             "get_knowledge", "search_knowledge", "submit_knowledge_draft", "revise_knowledge_draft", "review_knowledge",
             "report_implementation",
             "preview_archive_project", "reset_task_claim", "restore_project",
-            "set_task_dependencies", "update_task_details", "update_task_status", "upsert_role");
+            "set_task_dependencies", "update_task_details", "update_task_status", "upsert_role",
+            "get_task_git_references", "link_task_git_commit", "link_task_git_repository",
+            "list_local_git_repositories", "register_local_git_repository");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 

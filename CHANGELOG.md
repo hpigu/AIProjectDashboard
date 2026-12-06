@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Local Java Task Git Explorer for approved Git repositories, commit links, and
+  commit, staged, and working-tree differences.
+
 ## [3.3.0] — 2026-11-26
 
 ### Added
